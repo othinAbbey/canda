@@ -45,7 +45,17 @@ If you were given only an advert or notice, set documents_available to false, li
 export class AiError extends Error {}
 
 /** sources: [{ kind: "text", name, text } | { kind: "pdf", name, data: Buffer }] */
-export function createAiClient({ apiKey, model = "claude-sonnet-5-5", baseUrl = "https://api.anthropic.com", fetchImpl = globalThis.fetch, timeout = 180000 } = {}) {
+export function createAiClient({ apiKey, model = "claude-sonnet-5-5", baseUrl = "https://api.anthropic.com", fetchImpl: rawFetch = globalThis.fetch, timeout = 180000 } = {}) {
+  // Some models refuse a forced tool ("tool_choice: type tool is not supported for this model"). Then ask again with the
+  // tool left to the model: every prompt already says to answer only by calling the tool, and callers check for it.
+  const fetchImpl = async (url, init) => {
+    const res = await rawFetch(url, init);
+    if (res.status !== 400) return res;
+    let body; try { body = JSON.parse(init.body); } catch { return res; }
+    if (!body.tool_choice || !/tool_choice/i.test(await res.clone().text().catch(() => ""))) return res;
+    delete body.tool_choice;
+    return rawFetch(url, { ...init, body: JSON.stringify(body) });
+  };
   return {
     configured: !!apiKey,
     model,

@@ -19,6 +19,8 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
   const router = new Router();
   registerRoutes(router, svc, { config, db });
 
+  // With one trusted proxy in front, the LAST X-Forwarded-For entry is the address that proxy saw; earlier ones can be forged by the caller.
+  const clientIp = (req) => (config.trustProxy ? String(req.headers["x-forwarded-for"] || "").split(",").pop().trim() : "") || req.socket.remoteAddress;
   const origins = config.corsOrigins;
   const cors = (req) => {
     const o = req.headers.origin;
@@ -42,7 +44,7 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
         if (route.opts.perm && !can(user, route.opts.perm)) throw new HttpError(403, "you do not have permission for that");
       }
       const out = await route.handler({
-        req, user, params, query: Object.fromEntries(url.searchParams), ip: req.socket.remoteAddress,
+        req, user, params, query: Object.fromEntries(url.searchParams), ip: clientIp(req),
         json: () => readJson(req), raw: (limit) => readRaw(req, limit),
       });
 

@@ -13,6 +13,9 @@ export function loadConfig(env = process.env) {
     port: num(env.PORT, 8100),
     // Render (and most hosts) only route traffic to a server listening on all interfaces.
     host: env.HOST || (env.RENDER ? "0.0.0.0" : "127.0.0.1"),
+    // Behind a host's proxy (Render) every request arrives from the proxy's address: read the visitor's from X-Forwarded-For instead,
+    // or one person's failed sign-ins would lock everyone out, and limits per address would mean nothing. Off elsewhere: the header can be forged.
+    trustProxy: bool(env.TRUST_PROXY, !!env.RENDER),
     corsOrigins: list(env.CORS_ORIGINS, ["http://localhost:3000","https://buildsuite360.org","https://www.buildsuite360.org"]),
     tokenSecret: env.TOKEN_SECRET || "",
     tokenHours: num(env.TOKEN_HOURS, 12),
@@ -54,7 +57,6 @@ export function loadConfig(env = process.env) {
     sms: {
       apiKey: env.AFRICASTALKING_API_KEY || "",
       username: env.AFRICASTALKING_USERNAME || "",
-      senderId: env.AFRICASTALKING_SENDER_ID || "",
       endpoint: (env.AFRICASTALKING_ENDPOINT || "").trim() || undefined,  // test-only: point at a stand-in server
     },
     social: {

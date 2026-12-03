@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { HttpError, ValidationError, notFound } from "../errors.js";
 import { newId, now } from "../ids.js";
 import { hashPassword, sha256, verifyPassword } from "../auth/passwords.js";
+import { createLimiter } from "../http/rateLimit.js";
 import { signToken, verifyToken } from "../auth/tokens.js";
 import { organizationsRepo } from "../repos/organizations.js";
 import { usersRepo } from "../repos/users.js";
@@ -18,9 +19,12 @@ const genCode = () => String(crypto.randomInt(1_000_000)).padStart(6, "0");
 const COOLDOWN_MS = 60_000;                    // minimum time between two codes for the same purpose
 const MAX_ATTEMPTS = 6;                        // wrong tries before a code must be asked for again
 
+const MAX_PASSWORD = 200;                      // scrypt on a megabyte-long "password" would be a cheap way to tie the server up
+const DUMMY_HASH = hashPassword("not-a-real-password");
 function checkCredentials(email, password) {
   if (!EMAIL.test(email) || email.length > 200) throw new ValidationError("enter a valid email");
   if (String(password).length < 8) throw new ValidationError("password must be at least 8 characters");
+  if (String(password).length > MAX_PASSWORD) throw new ValidationError(`password must be at most ${MAX_PASSWORD} characters`);
 }
 function cleanPhone(v) {
   const s = String(v || "").trim().replace(/[\s-]/g, "");
@@ -56,14 +60,26 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
   const sameOrgOrNotFound = (admin, target) => { if (!target || target.organization_id !== admin.organization_id) throw notFound("user not found"); return target; };
 
   // ---- email and phone verification: a 6-digit code, good for config.verifyMinutes, one at a time per person and purpose ----
+  // Codes are stored as a keyed hash (the server secret, the person and the purpose go in), so a copy of the database alone
+  // cannot be used to work out a 6-digit code, and a code for one person or purpose is useless for another.
+  const hashCode = (kind, userId, code) => crypto.createHmac("sha256", secret).update(`${kind}:${userId}:${code}`).digest("hex");
+  const sameHash = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  // Every code costs money or fills an inbox, and goes to an address someone else may own: cap how many one person, one
+  // number and one network address can cause per hour, on top of the 60-second wait between two codes.
+  const perPerson = createLimiter({ max: 8, windowMs: 3_600_000 }), perTarget = createLimiter({ max: 3, windowMs: 3_600_000 }), signups = createLimiter({ max: 10, windowMs: 3_600_000 });
+  const mayCode = (userId, target) => {
+    if (perPerson.blocked(`p:${userId}`) || perTarget.blocked(`t:${target}`)) throw new HttpError(429, "too many codes have been requested; try again in an hour");
+    perPerson.strike(`p:${userId}`); perTarget.strike(`t:${target}`);
+  };
   async function issueCode(kind, userId, target) {
+    mayCode(userId, target);
     const code = genCode();
-    await verifications.replace(userId, kind, { target, codeHash: sha256(code), sentAt: now(), expires: new Date(Date.now() + config.verifyMinutes * 60_000).toISOString() });
+    await verifications.replace(userId, kind, { target, codeHash: hashCode(kind, userId, code), sentAt: now(), expires: new Date(Date.now() + config.verifyMinutes * 60_000).toISOString() });
     return code;
   }
   const sendEmailCode = (u) => issueCode("email", u.id, u.email)
     .then((code) => mailer.send({ to: u.email, subject: "Verify your email for Buildsuite360",
-      text: `Hi${u.name ? ` ${u.name}` : ""},\n\nYour verification code is ${code}. It expires in ${config.verifyMinutes} minutes.\n\nEnter it under Team & Security in Buildsuite360 to confirm this is your email address.\n\nIf you did not sign up for Buildsuite360, you can ignore this message.` }));
+      text: `Hi${u.name ? ` ${String(u.name).replace(/\s+/g, " ").slice(0, 80)}` : ""},\n\nYour verification code is ${code}. It expires in ${config.verifyMinutes} minutes.\n\nEnter it under Team & Security in Buildsuite360 to confirm this is your email address.\n\nIf you did not sign up for Buildsuite360, you can ignore this message.` }));
   const sendPhoneCode = (u, phone) => issueCode("phone", u.id, phone)
     .then((code) => sms.send({ to: phone, message: `Buildsuite360: your verification code is ${code}. It expires in ${config.verifyMinutes} minutes.` }));
   /** Refuses a second code too soon after the last one for this purpose. */
@@ -77,7 +93,7 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
     if (!row || row.target !== target) throw new ValidationError("ask for a new code first");
     if (row.expires < now()) throw new ValidationError("that code has expired; ask for a new one");
     if (row.attempts >= MAX_ATTEMPTS) throw new HttpError(429, "too many wrong tries; ask for a new code");
-    if (sha256(String(code || "").trim()) !== row.code_hash) { await verifications.bumpAttempts(userId, kind); throw new ValidationError("that code is wrong"); }
+    if (!sameHash(hashCode(kind, userId, String(code || "").trim()), row.code_hash)) { await verifications.bumpAttempts(userId, kind); throw new ValidationError("that code is wrong"); }
     await verifications.clear(userId, kind);
   }
 
@@ -102,7 +118,9 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
       if (!config.allowSignup) throw new HttpError(403, "sign-up is closed; ask an admin to create your account");
       email = normEmail(email); checkCredentials(email, password);
       const orgName = cleanOrgName(organization_name);
+      if (signups.blocked(`ip:${ip}`)) throw new HttpError(429, "too many accounts were created from this connection; try again later");
       if (await users.byEmail(email)) throw new HttpError(409, "that email already has an account");
+      signups.strike(`ip:${ip}`);
       const notify = { subcontracts: notify_subcontracts !== false, subcontractors: notify_subcontractors !== false };
       const { org, user: u } = await db.tx(async (t) => {
         const org = await organizationsRepo(t).create({ id: newId(), name: orgName, created: now() });
@@ -120,7 +138,10 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
       throttle(ip);
       email = normEmail(email);
       const u = await users.byEmail(email);
-      if (!u || u.status !== "active" || !verifyPassword(String(password || ""), u.password_hash)) {
+      const pw = String(password || "").slice(0, MAX_PASSWORD);
+      // Always do the same slow password check, even for an unknown email, so response time doesn't reveal which emails have accounts.
+      const good = verifyPassword(pw, u?.password_hash || DUMMY_HASH);
+      if (!u || u.status !== "active" || !good || String(password || "").length > MAX_PASSWORD) {
         limiter.strike(`auth:${ip}`);
         await audit.log({ email }, { action: "login_failed", entity: "users", summary: `failed sign-in for ${email}` });
         throw new HttpError(401, "wrong email or password");
@@ -146,7 +167,7 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
 
     async changePassword(user, { current, password }, ip) {
       throttle(ip);
-      if (!verifyPassword(String(current || ""), user.password_hash)) { limiter.strike(`auth:${ip}`); throw new ValidationError("current password is wrong"); }
+      if (!verifyPassword(String(current || "").slice(0, MAX_PASSWORD), user.password_hash)) { limiter.strike(`auth:${ip}`); throw new ValidationError("current password is wrong"); }
       checkCredentials(user.email, password);
       const fresh = await users.setPassword(user.id, hashPassword(String(password)));
       await audit.log(fresh, { action: "password_change", entity: "users", id: fresh.id, summary: "changed own password" });
@@ -169,6 +190,7 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
     },
     async setPhone(user, { phone }) {
       const clean = cleanPhone(phone);
+      await checkCooldown(user.id, "phone");        // changing the number is not a way round the wait between texts
       await users.setPhone(user.id, clean);
       await sendPhoneCode(user, clean);
       await audit.log(user, { action: "update", entity: "users", id: user.id, summary: "added a phone number, pending verification" });

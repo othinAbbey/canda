@@ -21,11 +21,15 @@ export async function startTestApp({ env = {}, seed = true, boq, tenders, ai, fe
     const ct = r.headers.get("content-type") || "";
     return { status: r.status, headers: r.headers, body: ct.includes("json") ? await r.json() : Buffer.from(await r.arrayBuffer()) };
   };
-  /** Sign up (first call = admin) or have an admin create the account, then return its token. */
+  /** Sign up (first call = admin) or have an admin create the account, then return its token.
+   *  An address on the Buildsuite360 team list is marked email-verified, as it would be once its owner enters the emailed code
+   *  (the team's rights need a verified email: see auth/team.js). */
   const account = async (email, role, adminToken) => {
-    if (!adminToken) return (await call("POST", "/api/auth/register", { email, password: "password123", name: email, organization_name: `${email} company` })).body.token;
-    await call("POST", "/api/users", { email, password: "password123", role }, adminToken);
-    return (await call("POST", "/api/auth/login", { email, password: "password123" })).body.token;
+    const token = !adminToken
+      ? (await call("POST", "/api/auth/register", { email, password: "password123", name: email, organization_name: `${email} company` })).body.token
+      : (await call("POST", "/api/users", { email, password: "password123", role }, adminToken), (await call("POST", "/api/auth/login", { email, password: "password123" })).body.token);
+    if (config.teamEmails.includes(email.toLowerCase())) await db.query("UPDATE users SET email_verified_at = $1 WHERE email = $2", [new Date().toISOString(), email.toLowerCase()]);
+    return token;
   };
   return { base, call, account, db, app, close: async () => { await app.close(); db.close(); } };
 }

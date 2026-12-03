@@ -35,6 +35,7 @@ import { createAiClient } from "./aiClient.js";
 import { createAssistant } from "./assistant.js";
 import { createSiteChat } from "./siteChat.js";
 import { createSocial } from "./social.js";
+import { createSiteUpdates } from "./siteUpdates.js";
 import { createTenders, defaultTenderProviders } from "./tenders.js";
 import { createLimiter } from "../http/rateLimit.js";
 
@@ -66,6 +67,7 @@ export function createServices({ db, config, secret, boqClient = createBoqClient
     market: createMarket({ db, audit, notify: notifications }),
     contact: createContact({ messages: messagesRepo(db), organizations, audit, limiter }),
   };
+  svc.siteUpdates = createSiteUpdates({ db, resources, files: svc.files });
   svc.assistant = createAssistant({ db, ai, services: svc, config });
   svc.social = createSocial({ db, tenders: svc.tenders, ai, audit, config });
   svc.siteChat = createSiteChat({ db, ai, resources, assistant: svc.assistant, audit, config });

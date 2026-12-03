@@ -17,6 +17,7 @@ export const usersRepo = (db) => ({
 
   /** Setting a phone always clears its verification: a new number has not been proved yet. */
   setPhone: (id, phone) => one(db, "UPDATE users SET phone = $1, phone_verified_at = NULL WHERE id = $2 RETURNING *", [phone, id]),
+  setReminderPrefs: (id, { email, sms }) => one(db, "UPDATE users SET remind_email = $1, remind_sms = $2 WHERE id = $3 RETURNING *", [email, sms, id]),
   setEmailVerified: (id, at) => one(db, "UPDATE users SET email_verified_at = $1 WHERE id = $2 RETURNING *", [at, id]),
   setPhoneVerified: (id, at) => one(db, "UPDATE users SET phone_verified_at = $1 WHERE id = $2 RETURNING *", [at, id]),
   setNotify: (id, { subcontracts, subcontractors }) => one(db, "UPDATE users SET notify_subcontracts = $1, notify_subcontractors = $2 WHERE id = $3 RETURNING *", [subcontracts, subcontractors, id]),

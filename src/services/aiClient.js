@@ -60,9 +60,9 @@ export function createAiClient({ apiKey, model = "claude-sonnet-5-5", baseUrl = 
     configured: !!apiKey,
     model,
     /** One turn of a conversation with tools. Returns { content, stop_reason, usage }. Used by the project assistant. */
-    async converse({ system, messages, tools, model: m, maxTokens = 2000, toolChoice }) {
+    async converse({ system, messages, tools, model: m, maxTokens = 2000, toolChoice, timeout: timeoutMs = 90000 }) {
       if (!apiKey) throw new AiError("the AI is not set up (ANTHROPIC_API_KEY is missing)");
-      const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 90000);
+      const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
       let res;
       try {
         res = await fetchImpl(`${baseUrl}/v1/messages`, {

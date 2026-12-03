@@ -45,6 +45,8 @@ export function loadConfig(env = process.env) {
     },
     // The Buildsuite360 team (adverts and daily social posts): only these sign-in emails, whatever their role.
     teamEmails: teamEmails(env),
+    // Reminders: a timer checks every few minutes; bid-deadline reminders (7, 3, 1 days before, and on the day) go out from this hour, Kampala time.
+    reminders: { auto: bool(env.REMINDERS_AUTO, true), hour: num(env.REMINDERS_HOUR, 8) },
     // Sign-up verification codes (email and phone) expire after this many minutes.
     verifyMinutes: num(env.VERIFY_CODE_MINUTES, 15),
     // Verification emails and subcontracts-marketplace notices, sent through Resend. Without a key they are only logged.

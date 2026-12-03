@@ -12,6 +12,10 @@ Node 22.13+, **PostgreSQL**, one runtime dependency (`pg`). It exposes a JSON HT
 
 The first account created through `POST /api/auth/register` becomes the admin. Locked out? `npm run reset-admin -- you@example.com`.
 
+## Automation and AI
+
+Reminders, the project assistant, bid reading, receipt reading, the offline phone app, follow-ups and more: **[docs/AUTOMATION.md](docs/AUTOMATION.md)** explains what each does, what it costs, every setting, the safety limits, and how to add the next one.
+
 ## Layout (read top to bottom)
 
     migrations/        plain SQL schema, numbered, never edited after release

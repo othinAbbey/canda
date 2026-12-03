@@ -47,7 +47,8 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
   const pub = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_name: roles.nameOf(u.role), status: u.status, organization_id: u.organization_id, permissions: rightsOf(u),
     platform_team: isTeam(u, config),
     email_verified: verified(u.email_verified_at), phone: u.phone || null, phone_verified: verified(u.phone_verified_at),
-    notify_subcontracts: truthy(u.notify_subcontracts), notify_subcontractors: truthy(u.notify_subcontractors) });
+    notify_subcontracts: truthy(u.notify_subcontracts), notify_subcontractors: truthy(u.notify_subcontractors),
+    remind_email: truthy(u.remind_email), remind_sms: truthy(u.remind_sms) });
   const checkRole = (role) => { if (!roles.exists(role)) throw new ValidationError(`role must be one of: ${roles.codes().join(", ")}`); };
   const session = (u) => ({ token: signToken({ uid: u.id, tv: u.token_version }, secret, config.tokenHours), user: pub(u) });
   const throttle = (ip) => { if (limiter.blocked(`auth:${ip}`)) throw new HttpError(429, "too many attempts, try again in a few minutes"); };
@@ -211,10 +212,17 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
       await audit.log(u, { action: "update", entity: "users", id: u.id, summary: "verified their phone number" });
       return pub(u);
     },
+    /** Only the choices sent are changed; the rest stay as they were. Texts need a verified phone (they cost money and go to one number). */
     async setNotifications(user, body) {
-      const subcontracts = body.notify_subcontracts !== false, subcontractors = body.notify_subcontractors !== false;
-      const u = await users.setNotify(user.id, { subcontracts, subcontractors });
-      await audit.log(u, { action: "update", entity: "users", id: u.id, summary: `notification choices: subcontracts ${subcontracts ? "on" : "off"}, subcontractors ${subcontractors ? "on" : "off"}` });
+      const pick = (k, current) => (body[k] === undefined ? truthy(current) : body[k] !== false);
+      const subcontracts = pick("notify_subcontracts", user.notify_subcontracts), subcontractors = pick("notify_subcontractors", user.notify_subcontractors);
+      let u = await users.setNotify(user.id, { subcontracts, subcontractors });
+      if (body.remind_email !== undefined || body.remind_sms !== undefined) {
+        const email = pick("remind_email", user.remind_email), text = pick("remind_sms", user.remind_sms);
+        if (text && !(user.phone && verified(user.phone_verified_at))) throw new ValidationError("verify your phone number first, then texts can be switched on");
+        u = await users.setReminderPrefs(user.id, { email, sms: text });
+      }
+      await audit.log(u, { action: "update", entity: "users", id: u.id, summary: `notification choices: subcontracts ${subcontracts ? "on" : "off"}, subcontractors ${subcontractors ? "on" : "off"}, reminders by email ${truthy(u.remind_email) ? "on" : "off"}, by text ${truthy(u.remind_sms) ? "on" : "off"}` });
       return pub(u);
     },
 

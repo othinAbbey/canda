@@ -30,11 +30,17 @@ export const bidsRepo = (db) => ({
   },
   removeRequirement: (id) => one(db, "DELETE FROM tender_requirements WHERE id = $1 RETURNING id", [id]),
 
-  documents: (tender) => db.query(`SELECT d.id, d.created, d.tender, d.name, d.mime, d.size, d.note, d.uploaded_by, u.name AS uploaded_by_name, u.email AS uploaded_by_email
+  documents: (tender) => db.query(`SELECT d.id, d.created, d.tender, d.name, d.mime, d.size, d.sha256, d.note, d.purpose, d.uploaded_by, u.name AS uploaded_by_name, u.email AS uploaded_by_email
     FROM tender_documents d LEFT JOIN users u ON u.id = d.uploaded_by WHERE d.tender = $1 ORDER BY d.created, d.id`, [tender]),
-  documentData: (tender) => db.query("SELECT id, name, mime, size, data FROM tender_documents WHERE tender = $1 ORDER BY created, id", [tender]),
+  /** The documents themselves. Default: the tender's own (what the AI reads to build the checklist); "draft": the company's draft bid. */
+  documentData: (tender, purpose = "tender") => db.query("SELECT id, name, mime, size, sha256, data FROM tender_documents WHERE tender = $1 AND purpose = $2 ORDER BY created, id", [tender, purpose]),
   document: (id, organizationId) => one(db, "SELECT d.* FROM tender_documents d JOIN tenders td ON td.id = d.tender WHERE d.id = $1 AND td.organization_id = $2", [id, organizationId]),
-  insertDocument: (d) => one(db, "INSERT INTO tender_documents (id, created, tender, name, mime, size, sha256, note, uploaded_by, data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
-    [newId(), now(), d.tender, d.name, d.mime, d.size, d.sha256, d.note, d.uploadedBy, d.data]),
+  insertDocument: (d) => one(db, "INSERT INTO tender_documents (id, created, tender, name, mime, size, sha256, note, uploaded_by, data, purpose) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id",
+    [newId(), now(), d.tender, d.name, d.mime, d.size, d.sha256, d.note, d.uploadedBy, d.data, d.purpose || "tender"]),
+
+  // ---- pre-submission checks ----
+  insertCheck: (c) => one(db, "INSERT INTO bid_checks (id, created, organization_id, tender, created_by, verdict, result, documents) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
+    [newId(), now(), c.organization_id, c.tender, c.created_by, c.verdict, JSON.stringify(c.result), JSON.stringify(c.documents)]),
+  latestCheck: (tender, organizationId) => one(db, "SELECT * FROM bid_checks WHERE tender = $1 AND organization_id = $2 ORDER BY created DESC, id DESC LIMIT 1", [tender, organizationId]),
   removeDocument: (id) => one(db, "DELETE FROM tender_documents WHERE id = $1 RETURNING id", [id]),
 });

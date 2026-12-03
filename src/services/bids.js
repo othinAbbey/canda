@@ -1,3 +1,4 @@
+import { cleanDue } from "../domain/reminders.js";
 import crypto from "node:crypto";
 import path from "node:path";
 import { can } from "../auth/permissions.js";
@@ -191,6 +192,7 @@ export function createBids({ db, audit, ai, fetcher = fetchPublic, delayMs = 300
       if ("note" in body) values.note = String(body.note || "").trim().slice(0, 1000) || null;
       if ("text" in body) { const t = String(body.text || "").trim(); if (!t || t.length > 500) throw new ValidationError("the requirement needs text (up to 500 characters)"); values.text = t; }
       if ("category" in body) values.category = String(body.category || "").trim().slice(0, 60) || null;
+      if ("due" in body || "due_at" in body) values.due_at = cleanDue(body, Date.now());      // when it should be ready: the bot asks how it is going then (services/reminders.js)
       if (!Object.keys(values).length) throw new ValidationError("nothing to change");
       await repo.updateRequirement(reqId, values);
       if (values.status && values.status !== req.status) await audit.log(actor, { action: "update", entity: "tenders", id: req.tender, summary: `${a.tender.title}: "${req.text.slice(0, 80)}" ${values.status === "done" ? "done" : values.status === "na" ? "not applicable" : "reopened"}` });
@@ -206,7 +208,7 @@ export function createBids({ db, audit, ai, fetcher = fetchPublic, delayMs = 300
 
     maxBytes: 25 * 1048576,
     /** Bid documents bought, collected or received by email. Reading starts by itself a few seconds later. */
-    async upload(actor, tenderId, { name, note, bytes, read = true }) {
+    async upload(actor, tenderId, { name, note, bytes, read = true, purpose = "tender" }) {
       const a = await access(actor, tenderId); mustEdit(a);
       const clean = path.basename(String(name || "document").replace(/\\/g, "/")).replace(/[\x00-\x1f]/g, "").slice(0, 150) || "document";
       const ext = path.extname(clean).slice(1).toLowerCase();
@@ -215,9 +217,9 @@ export function createBids({ db, audit, ai, fetcher = fetchPublic, delayMs = 300
       if (ext === "pdf" && bytes.subarray(0, 5).toString() !== "%PDF-") throw new ValidationError("that file is not a real PDF");
       if (ext === "docx" && bytes.subarray(0, 2).toString() !== "PK") throw new ValidationError("that file is not a real Word (.docx) document");
       await repo.insertDocument({ tender: tenderId, name: clean, mime: DOC_TYPES[ext], size: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
-        note: String(note || "").slice(0, 500) || null, uploadedBy: actor.id, data: bytes });
+        note: String(note || "").slice(0, 500) || null, uploadedBy: actor.id, data: bytes, purpose: purpose === "draft" ? "draft" : "tender" });
       await audit.log(actor, { action: "upload", entity: "tenders", id: tenderId, summary: `${a.tender.title}: bid document ${clean} (${bytes.length} bytes)` });
-      if (read && !["queued", "reading"].includes((await repo.tender(tenderId, actor.organization_id)).ai_status)) await enqueue(tenderId);
+      if (read && purpose !== "draft" && !["queued", "reading"].includes((await repo.tender(tenderId, actor.organization_id)).ai_status)) await enqueue(tenderId);   // a draft bid is never read as a tender document
       return this.detail(actor, tenderId);
     },
     async download(actor, docId) {

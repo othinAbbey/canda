@@ -36,6 +36,9 @@ import { createAssistant } from "./assistant.js";
 import { createSiteChat } from "./siteChat.js";
 import { createSocial } from "./social.js";
 import { createSiteUpdates } from "./siteUpdates.js";
+import { createReminders } from "./reminders.js";
+import { createReceipts } from "./receipts.js";
+import { createBidCheck } from "./bidCheck.js";
 import { createTenders, defaultTenderProviders } from "./tenders.js";
 import { createLimiter } from "../http/rateLimit.js";
 
@@ -68,6 +71,9 @@ export function createServices({ db, config, secret, boqClient = createBoqClient
     contact: createContact({ messages: messagesRepo(db), organizations, audit, limiter }),
   };
   svc.siteUpdates = createSiteUpdates({ db, resources, files: svc.files });
+  svc.bidCheck = createBidCheck({ db, bids, ai, audit, config });
+  svc.receipts = createReceipts({ ai, resources, audit, config });
+  svc.reminders = createReminders({ db, resources, users, bids, mailer, sms, audit, config });
   svc.assistant = createAssistant({ db, ai, services: svc, config });
   svc.social = createSocial({ db, tenders: svc.tenders, ai, audit, config });
   svc.siteChat = createSiteChat({ db, ai, resources, assistant: svc.assistant, audit, config });

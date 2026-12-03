@@ -1,6 +1,6 @@
 import { created, file } from "../http/reply.js";
 
-export default function tenderRoutes(r, { tenders, tenderWork, bids }) {
+export default function tenderRoutes(r, { tenders, tenderWork, bids, bidCheck }) {
   // The pipeline and saved searches are ordinary resources (routes/resources.js). These are the extras.
   // Registered BEFORE the generic routes so "/api/tenders/search" is not read as a tender id.
   const read = { perm: "tenders:read" }, assign = { perm: "tenders:assign" };
@@ -23,7 +23,11 @@ export default function tenderRoutes(r, { tenders, tenderWork, bids }) {
   r.post("/api/tenders/:id/ai_read", read, (c) => bids.readNow(c.user, c.params.id));
   r.post("/api/tenders/:id/requirements", read, async (c) => created(await bids.addRequirements(c.user, c.params.id, await c.json())));
   r.post("/api/tenders/:id/read_requirements", read, async (c) => bids.readText(c.user, c.params.id, await c.json()));
-  r.post("/api/tenders/:id/documents", read, async (c) => created(await bids.upload(c.user, c.params.id, { name: c.query.name, note: c.query.note, read: c.query.read !== "0", bytes: await c.raw(bids.maxBytes) })));
+  r.post("/api/tenders/:id/documents", read, async (c) => created(await bids.upload(c.user, c.params.id, { name: c.query.name, note: c.query.note, read: c.query.read !== "0", purpose: c.query.purpose === "draft" ? "draft" : "tender", bytes: await c.raw(bids.maxBytes) })));
+  // the pre-submission check: the company's draft bid against the requirements (services/bidCheck.js)
+  r.get("/api/tenders/:id/check", read, async (c) => (await bidCheck.latest(c.user, c.params.id)) || { checked: false });   // an explicit answer, not an empty one, when there has been no check
+  r.post("/api/tenders/:id/check", read, async (c) => created(await bidCheck.run(c.user, c.params.id)));
+  r.post("/api/tenders/:id/check/tick", read, (c) => bidCheck.tickCovered(c.user, c.params.id));
   r.get("/api/tender_documents/:id/download", read, async (c) => { const d = await bids.download(c.user, c.params.id); return file({ name: d.name, type: d.mime || "application/octet-stream", data: Buffer.from(d.data) }); });
   r.delete("/api/tender_documents/:id", read, (c) => bids.removeDocument(c.user, c.params.id));
   r.patch("/api/tender_requirements/:id", read, async (c) => bids.updateRequirement(c.user, c.params.id, await c.json()));

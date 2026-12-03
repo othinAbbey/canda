@@ -10,7 +10,7 @@ const label = (l) => `${l.kind === "subcontract" ? "Subcontract" : "Availability
  * Listings are public to all signed-in companies. Responses are private to the two companies involved.
  * A company changes only its own listings and its own responses; the poster decides the status of responses it receives.
  */
-export function createMarket({ db, audit }) {
+export function createMarket({ db, audit, notify }) {
   const repo = marketRepo(db);
   const mustOwn = async (actor, id) => { const l = await repo.get(id); if (!l || l.organization_id !== actor.organization_id) throw notFound("listing not found"); return l; };
 
@@ -49,7 +49,9 @@ export function createMarket({ db, audit }) {
       if (v.kind === "subcontract" && v.deadline && v.deadline < today()) throw new ValidationError("the apply-by date has already passed");
       const { id } = await repo.insert({ ...v, status: "open", organization_id: actor.organization_id, created_by: actor.id });
       await audit.log(actor, { action: "create", entity: "market_listings", id, summary: label(v) });
-      return this.get(actor, id);
+      const view = await this.get(actor, id);
+      if (notify) await notify.onListing(view).catch(() => {});   // telling other companies must never stop this listing from being posted
+      return view;
     },
 
     async update(actor, id, body) {

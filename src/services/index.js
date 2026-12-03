@@ -8,6 +8,7 @@ import { organizationsRepo } from "../repos/organizations.js";
 import { projectStatsRepo } from "../repos/projectStats.js";
 import { resourcesRepo } from "../repos/resources.js";
 import { usersRepo } from "../repos/users.js";
+import { verificationsRepo } from "../repos/verifications.js";
 import { rolesRepo } from "../repos/roles.js";
 import { createAccounts } from "./accounts.js";
 import { createAudit } from "./audit.js";
@@ -17,6 +18,9 @@ import { createBoqClient } from "./boqClient.js";
 import { createContact } from "./contact.js";
 import { createFiles } from "./files.js";
 import { createForms } from "./forms.js";
+import { createMailer } from "./mailer.js";
+import { createSms } from "./sms.js";
+import { createNotifications } from "./notifications.js";
 import { createOrganizations } from "./organizations.js";
 import { createMarket } from "./market.js";
 import { createProposals } from "./proposals.js";
@@ -46,9 +50,11 @@ export function createServices({ db, config, secret, boqClient = createBoqClient
   const resources = createResources({ repo: resourcesR, audit, hooks: { tasks: schedule.checkTask }, after: { tenders: (row, before) => bids.onTenderSaved(row, before) } });
   const billing = createBilling({ billing: billingRepo(db), users, audit, config });
   const organizations = createOrganizations({ repo: organizationsRepo(db), audit });
+  const mailer = createMailer(config.mail), sms = createSms(config.sms);
+  const notifications = createNotifications({ users, mailer, audit });
   const svc = {
     audit, resources, billing, schedule, roles, organizations, bids,
-    accounts: createAccounts({ db, users, roles, audit, config, secret, limiter }),
+    accounts: createAccounts({ db, users, roles, audit, config, secret, limiter, mailer, sms, verifications: verificationsRepo(db) }),
     summary: createSummary({ resources, stats: projectStatsRepo(db), audit: auditR, files: filesRepo(db) }),
     sourcing: createSourcing({ resources, catalog }),
     proposals: createProposals({ db, catalog, audit }),
@@ -57,7 +63,7 @@ export function createServices({ db, config, secret, boqClient = createBoqClient
     boq: createBoq({ boq: boqRepo(db), client: boqClient, billing, audit, config }),
     tenders: createTenders({ db, providers: tenderProviders ?? defaultTenderProviders(config) }),
     tenderWork: createTenderWork({ db, roles, audit, bids }),
-    market: createMarket({ db, audit }),
+    market: createMarket({ db, audit, notify: notifications }),
     contact: createContact({ messages: messagesRepo(db), organizations, audit, limiter }),
   };
   svc.assistant = createAssistant({ db, ai, services: svc, config });

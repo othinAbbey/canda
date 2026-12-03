@@ -9,6 +9,13 @@ export default function accountRoutes(r, { accounts, billing, organizations }) {
   // the signed-in user
   r.get("/api/me", {}, async (c) => ({ ...accounts.pub(c.user), organization: organizations.publicOrg(await organizations.get(c.user.organization_id)), plan: await billing.planOf(c.user) }));
   r.post("/api/me/password", {}, async (c) => accounts.changePassword(c.user, await c.json(), c.ip));
+  // verifying your own email and phone, and your marketplace notification choices (see accounts.js)
+  r.post("/api/me/email/resend", {}, (c) => accounts.resendEmailCode(c.user));
+  r.post("/api/me/email/verify", {}, async (c) => accounts.verifyEmail(c.user, await c.json()));
+  r.post("/api/me/phone", {}, async (c) => accounts.setPhone(c.user, await c.json()));
+  r.post("/api/me/phone/resend", {}, (c) => accounts.resendPhoneCode(c.user));
+  r.post("/api/me/phone/verify", {}, async (c) => accounts.verifyPhone(c.user, await c.json()));
+  r.patch("/api/me/notifications", {}, async (c) => accounts.setNotifications(c.user, await c.json()));
 
   // the signed-in user's company: everyone sees its name and logo, admins change them
   r.get("/api/organization", {}, async (c) => organizations.publicOrg(await organizations.get(c.user.organization_id)));

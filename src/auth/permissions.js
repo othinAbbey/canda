@@ -9,11 +9,11 @@
 export const PERMISSIONS = [
   { key: "catalog:read", group: "Material sourcing", label: "See materials, suppliers, locations and rates; use the calculator" },
   { key: "catalog:propose", group: "Material sourcing", label: "Suggest new materials, suppliers or locations" },
-  { key: "catalog:write", group: "Material sourcing", label: "Edit the catalog directly" },
-  { key: "proposals:review", group: "Material sourcing", label: "Approve or reject catalog suggestions" },
+  { key: "catalog:write", group: "Material sourcing", label: "Edit the catalog directly (Buildsuite360 team only)", teamOnly: true },
+  { key: "proposals:review", group: "Material sourcing", label: "Approve or reject catalog suggestions (Buildsuite360 team only)", teamOnly: true },
   { key: "boq:use", group: "BOQ extraction", label: "Upload drawings and use own BOQ jobs" },
   { key: "boq:all", group: "BOQ extraction", label: "See everyone's BOQ jobs" },
-  { key: "boq:rates", group: "BOQ extraction", label: "Edit the shared BOQ rate book" },
+  { key: "boq:rates", group: "BOQ extraction", label: "Edit the shared BOQ rate book (Buildsuite360 team only)", teamOnly: true },
   { key: "projects:read", group: "Projects", label: "See projects, tasks, schedule, budget, logs and issues" },
   { key: "projects:write", group: "Projects", label: "Create and change project data" },
   { key: "files:read", group: "Projects", label: "See project documents" },
@@ -30,12 +30,25 @@ export const PERMISSIONS = [
   { key: "messages:read", group: "Oversight", label: "Read and triage website messages" },
   { key: "messages:manage", group: "Oversight", label: "Delete website messages" },
   { key: "billing:read", group: "Account", label: "See own plan and usage" },
-  { key: "billing:manage", group: "Account", label: "Change other people's plans" },
+  { key: "billing:manage", group: "Account", label: "Change other people's plans (Buildsuite360 team only)", teamOnly: true },
   { key: "users:manage", group: "Administration", label: "Create, disable and delete users; reset passwords", adminOnly: true },
   { key: "roles:manage", group: "Administration", label: "Create and edit roles", adminOnly: true },
 ];
 export const ALL_PERMISSIONS = PERMISSIONS.map((p) => p.key).sort();
 export const ADMIN_ONLY = new Set(PERMISSIONS.filter((p) => p.adminOnly).map((p) => p.key));
+/**
+ * Rights over data shared by every company (the material catalog, the BOQ rate book) or over other people's plans.
+ * A company Administrator does not get them, whatever the role says: only the Buildsuite360 team does (auth/team.js).
+ */
+export const TEAM_ONLY = new Set(PERMISSIONS.filter((p) => p.teamOnly).map((p) => p.key));
+/**
+ * The rights a signed-in person really has: their role's rights ("*" expanded), minus the team-only ones unless they are on
+ * the Buildsuite360 team, who always have them whatever their company role.
+ */
+export const effectivePermissions = (list, isTeamMember) => {
+  const all = list.includes("*") ? ALL_PERMISSIONS : list;
+  return isTeamMember ? [...new Set([...all, ...TEAM_ONLY])] : all.filter((p) => !TEAM_ONLY.has(p));
+};
 
 const CUSTOMER = ["catalog:read", "catalog:propose", "boq:use", "billing:read", "market:read"];
 const STAFF_READ = [...CUSTOMER, "projects:read", "files:read", "tenders:read", "assistant:use", "chat:use"];

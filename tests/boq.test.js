@@ -34,7 +34,7 @@ const PDF = Buffer.from("%PDF-1.7 pretend drawing set");
 describe("BOQ jobs belong to the user who uploaded them", () => {
   let t, fake, admin, jane, bob, job;
   before(async () => {
-    fake = fakeBoq(); t = await startTestApp({ boq: fake, env: { MAX_UPLOAD_MB: "0.01" } });
+    fake = fakeBoq(); t = await startTestApp({ boq: fake, env: { BUILDSUITE_TEAM_EMAILS: "a@x.com", MAX_UPLOAD_MB: "0.01" } });
     admin = await t.account("a@x.com"); jane = await t.account("jane@x.com", "user", admin); bob = await t.account("bob@x.com", "user", admin);
   });
   after(() => t.close());
@@ -137,7 +137,7 @@ describe("BOQ jobs belong to the user who uploaded them", () => {
 describe("subscription placeholders", () => {
   let t, admin, jane, janeId;
   before(async () => {
-    t = await startTestApp({ boq: fakeBoq(), env: { ENFORCE_PLAN_LIMITS: "true" } });
+    t = await startTestApp({ boq: fakeBoq(), env: { BUILDSUITE_TEAM_EMAILS: "a@x.com", ENFORCE_PLAN_LIMITS: "true" } });
     admin = await t.account("a@x.com"); jane = await t.account("jane@x.com", "user", admin); janeId = (await t.call("GET", "/api/me", null, jane)).body.id;
   });
   after(() => t.close());
@@ -159,7 +159,7 @@ describe("subscription placeholders", () => {
     assert.equal((await t.call("POST", "/api/boq/jobs?name=a.pdf", null, jane, PDF)).status, 201);
   });
   it("limits are ignored while enforcement is off (the default)", async () => {
-    const off = await startTestApp({ boq: fakeBoq() });
+    const off = await startTestApp({ boq: fakeBoq(), env: { BUILDSUITE_TEAM_EMAILS: "a@x.com" } });
     const a = await off.account("a@x.com");
     for (let i = 0; i < 5; i++) assert.equal((await off.call("POST", "/api/boq/jobs?name=a.pdf", null, a, PDF)).status, 201);
     await off.close();

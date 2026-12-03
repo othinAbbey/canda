@@ -25,7 +25,7 @@ describe("permission matrix", () => {
 describe("rights enforced over HTTP", () => {
   let t, tok, material, location;
   before(async () => {
-    t = await startTestApp();
+    t = await startTestApp({ env: { BUILDSUITE_TEAM_EMAILS: "admin@x.com" } });
     const admin = await t.account("admin@x.com");
     tok = { admin, manager: await t.account("m@x.com", "manager", admin), viewer: await t.account("v@x.com", "viewer", admin), user: await t.account("u@x.com", "user", admin) };
     const s = (await t.call("GET", "/api/sourcing", null, admin)).body; material = s.materials[0].id; location = s.locations[0].id;

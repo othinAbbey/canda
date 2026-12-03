@@ -1,4 +1,5 @@
 import { isTeam } from "../auth/team.js";
+import { effectivePermissions } from "../auth/permissions.js";
 import crypto from "node:crypto";
 import { HttpError, ValidationError, notFound } from "../errors.js";
 import { newId, now } from "../ids.js";
@@ -9,11 +10,22 @@ import { usersRepo } from "../repos/users.js";
 import { cleanOrgName } from "./organizations.js";
 
 const EMAIL = /^\S+@\S+\.\S+$/;
+const PHONE = /^\+[1-9]\d{7,14}$/;             // with its country code, e.g. +256700000000 (what Africa's Talking expects)
 const normEmail = (e) => String(e || "").trim().toLowerCase();
+const truthy = (v) => v === true || v === 1;   // for a BOOLEAN column: SQLite and Postgres don't agree on what it reads back as
+const verified = (at) => !!at;                 // for a *_verified_at TIMESTAMP column: verified as soon as it is not null
+const genCode = () => String(crypto.randomInt(1_000_000)).padStart(6, "0");
+const COOLDOWN_MS = 60_000;                    // minimum time between two codes for the same purpose
+const MAX_ATTEMPTS = 6;                        // wrong tries before a code must be asked for again
 
 function checkCredentials(email, password) {
   if (!EMAIL.test(email) || email.length > 200) throw new ValidationError("enter a valid email");
   if (String(password).length < 8) throw new ValidationError("password must be at least 8 characters");
+}
+function cleanPhone(v) {
+  const s = String(v || "").trim().replace(/[\s-]/g, "");
+  if (!PHONE.test(s)) throw new ValidationError("enter the phone number with its country code, e.g. +256700000000");
+  return s;
 }
 
 /**
@@ -26,9 +38,12 @@ function checkCredentials(email, password) {
  * (reset code, role change, disable, delete) is checked against the acting admin's organization first, so one
  * company's admin can never see or touch another company's accounts -- see sameOrgOrNotFound below.
  */
-export function createAccounts({ db, users, roles, audit, config, secret, limiter }) {
-  const pub = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_name: roles.nameOf(u.role), status: u.status, organization_id: u.organization_id, permissions: roles.permissionsOf(u.role),
-    platform_team: isTeam(u, config) });
+export function createAccounts({ db, users, roles, audit, config, secret, limiter, mailer, sms, verifications }) {
+  const rightsOf = (u) => effectivePermissions(roles.permissionsOf(u.role), isTeam(u, config));   // team-only rights never reach a company Administrator
+  const pub = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, role_name: roles.nameOf(u.role), status: u.status, organization_id: u.organization_id, permissions: rightsOf(u),
+    platform_team: isTeam(u, config),
+    email_verified: verified(u.email_verified_at), phone: u.phone || null, phone_verified: verified(u.phone_verified_at),
+    notify_subcontracts: truthy(u.notify_subcontracts), notify_subcontractors: truthy(u.notify_subcontractors) });
   const checkRole = (role) => { if (!roles.exists(role)) throw new ValidationError(`role must be one of: ${roles.codes().join(", ")}`); };
   const session = (u) => ({ token: signToken({ uid: u.id, tv: u.token_version }, secret, config.tokenHours), user: pub(u) });
   const throttle = (ip) => { if (limiter.blocked(`auth:${ip}`)) throw new HttpError(429, "too many attempts, try again in a few minutes"); };
@@ -40,6 +55,32 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
   // 404 rather than 403 on purpose: an admin should not be able to tell that an id belongs to another tenant at all.
   const sameOrgOrNotFound = (admin, target) => { if (!target || target.organization_id !== admin.organization_id) throw notFound("user not found"); return target; };
 
+  // ---- email and phone verification: a 6-digit code, good for config.verifyMinutes, one at a time per person and purpose ----
+  async function issueCode(kind, userId, target) {
+    const code = genCode();
+    await verifications.replace(userId, kind, { target, codeHash: sha256(code), sentAt: now(), expires: new Date(Date.now() + config.verifyMinutes * 60_000).toISOString() });
+    return code;
+  }
+  const sendEmailCode = (u) => issueCode("email", u.id, u.email)
+    .then((code) => mailer.send({ to: u.email, subject: "Verify your email for Buildsuite360",
+      text: `Hi${u.name ? ` ${u.name}` : ""},\n\nYour verification code is ${code}. It expires in ${config.verifyMinutes} minutes.\n\nEnter it under Team & Security in Buildsuite360 to confirm this is your email address.\n\nIf you did not sign up for Buildsuite360, you can ignore this message.` }));
+  const sendPhoneCode = (u, phone) => issueCode("phone", u.id, phone)
+    .then((code) => sms.send({ to: phone, message: `Buildsuite360: your verification code is ${code}. It expires in ${config.verifyMinutes} minutes.` }));
+  /** Refuses a second code too soon after the last one for this purpose. */
+  async function checkCooldown(userId, kind) {
+    const row = await verifications.get(userId, kind);
+    if (row && Date.parse(row.sent_at) + COOLDOWN_MS > Date.now()) throw new HttpError(429, "please wait a minute before asking for another code");
+  }
+  /** Checks a typed code against the stored one; throws with a clear reason, and counts a wrong try toward the limit. */
+  async function checkCode(userId, kind, target, code) {
+    const row = await verifications.get(userId, kind);
+    if (!row || row.target !== target) throw new ValidationError("ask for a new code first");
+    if (row.expires < now()) throw new ValidationError("that code has expired; ask for a new one");
+    if (row.attempts >= MAX_ATTEMPTS) throw new HttpError(429, "too many wrong tries; ask for a new code");
+    if (sha256(String(code || "").trim()) !== row.code_hash) { await verifications.bumpAttempts(userId, kind); throw new ValidationError("that code is wrong"); }
+    await verifications.clear(userId, kind);
+  }
+
   return {
     pub,
 
@@ -50,24 +91,28 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
       const u = p && (await users.byId(p.uid));
       if (!u || u.status !== "active" || p.tv !== u.token_version) throw new HttpError(401, "please sign in");
       await roles.fresh();
-      return { ...u, permissions: roles.permissionsOf(u.role) };      // the rights travel with the user for this request
+      return { ...u, permissions: rightsOf(u) };      // the rights travel with the user for this request
     },
 
     /** Always starts a brand-new company workspace, with this person as its admin. Organization and user are
      *  created in one transaction, so a failure partway through can never leave an organization with nobody
      *  able to sign into it. */
-    async register({ email, name, password, organization_name }, ip) {
+    async register({ email, name, password, organization_name, notify_subcontracts, notify_subcontractors }, ip) {
       throttle(ip);
       if (!config.allowSignup) throw new HttpError(403, "sign-up is closed; ask an admin to create your account");
       email = normEmail(email); checkCredentials(email, password);
       const orgName = cleanOrgName(organization_name);
       if (await users.byEmail(email)) throw new HttpError(409, "that email already has an account");
+      const notify = { subcontracts: notify_subcontracts !== false, subcontractors: notify_subcontractors !== false };
       const { org, user: u } = await db.tx(async (t) => {
         const org = await organizationsRepo(t).create({ id: newId(), name: orgName, created: now() });
-        const user = await usersRepo(t).create({ id: newId(), email, name: String(name || "").trim() || email, role: "admin", passwordHash: hashPassword(password), organizationId: org.id, created: now() });
+        let user = await usersRepo(t).create({ id: newId(), email, name: String(name || "").trim() || email, role: "admin", passwordHash: hashPassword(password), organizationId: org.id, created: now() });
+        if (!notify.subcontracts || !notify.subcontractors) user = await usersRepo(t).setNotify(user.id, notify);   // the table default is already "both on"
         return { org, user };
       });
       await audit.log(u, { action: "register", entity: "users", id: u.id, summary: `new company "${org.name}", admin ${u.email}` });
+      // A verification email never blocks sign-up: if it can't be sent now, the person can still ask again later.
+      await sendEmailCode(u).catch((e) => audit.log(u, { action: "update", entity: "users", id: u.id, summary: `could not send the verification email (${e.message})` }));
       return session(u);
     },
 
@@ -108,6 +153,49 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
       return session(fresh);                      // every older token (other devices) stops working
     },
 
+    // ---- verifying your own email and phone, and your marketplace notification choices ----
+    async resendEmailCode(user) {
+      if (verified(user.email_verified_at)) throw new ValidationError("your email is already verified");
+      await checkCooldown(user.id, "email");
+      await sendEmailCode(user);
+      return { sent: true };
+    },
+    async verifyEmail(user, { code }) {
+      if (verified(user.email_verified_at)) return pub(user);
+      await checkCode(user.id, "email", user.email, code);
+      const u = await users.setEmailVerified(user.id, now());
+      await audit.log(u, { action: "update", entity: "users", id: u.id, summary: "verified their email" });
+      return pub(u);
+    },
+    async setPhone(user, { phone }) {
+      const clean = cleanPhone(phone);
+      await users.setPhone(user.id, clean);
+      await sendPhoneCode(user, clean);
+      await audit.log(user, { action: "update", entity: "users", id: user.id, summary: "added a phone number, pending verification" });
+      return { sent: true, phone: clean };
+    },
+    async resendPhoneCode(user) {
+      if (!user.phone) throw new ValidationError("add a phone number first");
+      if (verified(user.phone_verified_at)) throw new ValidationError("your phone number is already verified");
+      await checkCooldown(user.id, "phone");
+      await sendPhoneCode(user, user.phone);
+      return { sent: true };
+    },
+    async verifyPhone(user, { code }) {
+      if (verified(user.phone_verified_at)) return pub(user);
+      if (!user.phone) throw new ValidationError("add a phone number first");
+      await checkCode(user.id, "phone", user.phone, code);
+      const u = await users.setPhoneVerified(user.id, now());
+      await audit.log(u, { action: "update", entity: "users", id: u.id, summary: "verified their phone number" });
+      return pub(u);
+    },
+    async setNotifications(user, body) {
+      const subcontracts = body.notify_subcontracts !== false, subcontractors = body.notify_subcontractors !== false;
+      const u = await users.setNotify(user.id, { subcontracts, subcontractors });
+      await audit.log(u, { action: "update", entity: "users", id: u.id, summary: `notification choices: subcontracts ${subcontracts ? "on" : "off"}, subcontractors ${subcontractors ? "on" : "off"}` });
+      return pub(u);
+    },
+
     // ---- admin (always scoped to the acting admin's own organization) ----
     async list(admin) { return (await users.list(admin.organization_id)).map((u) => ({ ...u, role_name: roles.nameOf(u.role) })); },
     async createUser(admin, { email, name, password, role }) {
@@ -116,6 +204,7 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
       if (await users.byEmail(email)) throw new HttpError(409, "that email already has an account");
       const u = await create(email, name, role, String(password), admin.organization_id);
       await audit.log(admin, { action: "create", entity: "users", id: u.id, summary: `${u.email} (${u.role})` });
+      await sendEmailCode(u).catch((e) => audit.log(u, { action: "update", entity: "users", id: u.id, summary: `could not send the verification email (${e.message})` }));
       return pub(u);
     },
     async issueResetCode(admin, id) {

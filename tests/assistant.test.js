@@ -21,7 +21,7 @@ describe("the AI project assistant", () => {
   let t, ai, admin, pm, pm2, viewer, other, project;
   before(async () => {
     ai = scriptedAi();
-    t = await startTestApp({ ai, env: { AI_MONTHLY_QUESTIONS: "12" } });
+    t = await startTestApp({ ai, env: { BUILDSUITE_TEAM_EMAILS: "a@x.com", AI_MONTHLY_QUESTIONS: "12" } });
     admin = await t.account("a@x.com");
     pm = await t.account("pm@x.com", "manager", admin); pm2 = await t.account("pm2@x.com", "manager", admin); viewer = await t.account("v@x.com", "viewer", admin);
     other = await t.account("o@other.com");
@@ -131,7 +131,7 @@ describe("the AI project assistant", () => {
 
 describe("assistant without an AI key", () => {
   let t, admin;
-  before(async () => { t = await startTestApp(); admin = await t.account("a@x.com"); });
+  before(async () => { t = await startTestApp({ env: { BUILDSUITE_TEAM_EMAILS: "a@x.com" } }); admin = await t.account("a@x.com"); });
   after(() => t.close());
   it("says plainly that it is not switched on", async () => {
     assert.equal((await t.call("GET", "/api/assistant", null, admin)).body.available, false);
@@ -144,7 +144,7 @@ describe("assistant and material sourcing", () => {
   let t, ai, admin, pm, viewer, ids = {};
   before(async () => {
     ai = scriptedAi();
-    t = await startTestApp({ ai });
+    t = await startTestApp({ ai, env: { BUILDSUITE_TEAM_EMAILS: "a@x.com" } });
     admin = await t.account("a@x.com");
     pm = await t.account("pm@x.com", "manager", admin); viewer = await t.account("v@x.com", "viewer", admin);
     // a small catalog

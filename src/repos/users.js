@@ -15,6 +15,15 @@ export const usersRepo = (db) => ({
   setStatus: (id, status) => one(db, "UPDATE users SET status = $1, token_version = token_version + 1 WHERE id = $2 RETURNING *", [status, id]),
   remove: (id) => one(db, "DELETE FROM users WHERE id = $1 RETURNING *", [id]),
 
+  /** Setting a phone always clears its verification: a new number has not been proved yet. */
+  setPhone: (id, phone) => one(db, "UPDATE users SET phone = $1, phone_verified_at = NULL WHERE id = $2 RETURNING *", [phone, id]),
+  setEmailVerified: (id, at) => one(db, "UPDATE users SET email_verified_at = $1 WHERE id = $2 RETURNING *", [at, id]),
+  setPhoneVerified: (id, at) => one(db, "UPDATE users SET phone_verified_at = $1 WHERE id = $2 RETURNING *", [at, id]),
+  setNotify: (id, { subcontracts, subcontractors }) => one(db, "UPDATE users SET notify_subcontracts = $1, notify_subcontractors = $2 WHERE id = $3 RETURNING *", [subcontracts, subcontractors, id]),
+  /** Active people at other companies, with verified email, to filter by notify_subcontracts / notify_subcontractors
+   *  in JS (SQLite and Postgres don't agree on what a boolean column reads back as -- see src/domain/social.js). */
+  notifiableCandidates: (excludeOrgId) => db.query("SELECT id, email, name, notify_subcontracts, notify_subcontractors FROM users WHERE status = 'active' AND email_verified_at IS NOT NULL AND organization_id <> $1", [excludeOrgId]),
+
   async replaceReset(userId, codeHash, expires) {
     await db.query("DELETE FROM password_resets WHERE user_id = $1", [userId]);
     await db.query("INSERT INTO password_resets (user_id, code_hash, expires) VALUES ($1,$2,$3)", [userId, codeHash, expires]);

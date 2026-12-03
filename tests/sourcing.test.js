@@ -43,7 +43,7 @@ describe("calculator (pure)", () => {
 describe("catalog and calculator", () => {
   let t, admin, manager, user, S, kampala, wakiso, gulu;
   before(async () => {
-    t = await startTestApp();
+    t = await startTestApp({ env: { BUILDSUITE_TEAM_EMAILS: "a@x.com" } });
     admin = await t.account("a@x.com"); manager = await t.account("m@x.com", "manager", admin); user = await t.account("u@x.com", "user", admin);
     S = (await t.call("GET", "/api/sourcing", null, user)).body;
     const loc = (d) => S.locations.find((l) => l.district === d).id;
@@ -98,7 +98,7 @@ describe("catalog and calculator", () => {
 
 describe("catalog suggestions need admin approval", () => {
   let t, admin, user, other;
-  before(async () => { t = await startTestApp(); admin = await t.account("a@x.com"); user = await t.account("u@x.com", "user", admin); other = await t.account("o@x.com", "user", admin); });
+  before(async () => { t = await startTestApp({ env: { BUILDSUITE_TEAM_EMAILS: "a@x.com" } }); admin = await t.account("a@x.com"); user = await t.account("u@x.com", "user", admin); other = await t.account("o@x.com", "user", admin); });
   after(() => t.close());
   const mats = async () => (await t.call("GET", "/api/materials", null, admin)).body.length;
 
@@ -160,7 +160,7 @@ describe("catalog suggestions need admin approval", () => {
 describe("contact form and inbox", () => {
   let t, admin, manager, user, org;
   before(async () => {
-    t = await startTestApp(); admin = await t.account("a@x.com"); manager = await t.account("m@x.com", "manager", admin); user = await t.account("u@x.com", "user", admin);
+    t = await startTestApp({ env: { BUILDSUITE_TEAM_EMAILS: "a@x.com" } }); admin = await t.account("a@x.com"); manager = await t.account("m@x.com", "manager", admin); user = await t.account("u@x.com", "user", admin);
     org = (await t.call("GET", "/api/me", null, admin)).body.organization.id;
   });
   after(() => t.close());
@@ -183,5 +183,37 @@ describe("contact form and inbox", () => {
     const [m] = (await t.call("GET", "/api/messages", null, admin)).body;
     assert.equal((await t.call("DELETE", `/api/messages/${m.id}`, null, manager)).status, 403);
     assert.equal((await t.call("DELETE", `/api/messages/${m.id}`, null, admin)).status, 200);
+  });
+});
+
+describe("shared data is for the Buildsuite360 team, not company administrators", () => {
+  let t, admin, team, kampala;
+  before(async () => {
+    t = await startTestApp({ env: { BUILDSUITE_TEAM_EMAILS: "team@b.test" } });
+    admin = await t.account("owner@x.com"); team = await t.account("team@b.test");
+    kampala = (await t.call("GET", "/api/locations", null, admin)).body.find((l) => l.district === "Kampala").id;
+  });
+  after(() => t.close());
+
+  it("an Administrator can read the catalog but cannot add, edit or delete materials, suppliers, locations or rates", async () => {
+    assert.equal((await t.call("GET", "/api/rates", null, admin)).status, 200);
+    const mat = (await t.call("POST", "/api/materials", { name: "Rebar", unit: "tonne" }, team)).body;
+    assert.equal((await t.call("POST", "/api/materials", { name: "Sand", unit: "m3" }, admin)).status, 403);
+    assert.equal((await t.call("PATCH", `/api/materials/${mat.id}`, { unit: "kg" }, admin)).status, 403);
+    assert.equal((await t.call("DELETE", `/api/materials/${mat.id}`, null, admin)).status, 403);
+    assert.equal((await t.call("POST", "/api/rates", { material: mat.id, location_id: kampala, price: 5 }, admin)).status, 403);
+    assert.equal((await t.call("POST", "/api/rates", { material: mat.id, location_id: kampala, price: 5 }, team)).status, 201);
+  });
+
+  it("their suggestions wait for the team, who alone can approve or reject; the BOQ rate book and plans are team-only too", async () => {
+    const r = await t.call("POST", "/api/proposals", { kind: "material", payload: { name: "Zinc Roofing Nails", unit: "kg" } }, admin);
+    assert.equal(r.status, 201, JSON.stringify(r.body)); assert.equal(r.body.status, "pending");
+    assert.equal((await t.call("POST", `/api/proposals/${r.body.id}/approve`, {}, admin)).status, 403);
+    assert.equal((await t.call("POST", `/api/proposals/${r.body.id}/reject`, {}, admin)).status, 403);
+    assert.equal((await t.call("POST", `/api/proposals/${r.body.id}/approve`, {}, team)).status, 200);
+    assert.equal((await t.call("PUT", "/api/boq/rates", { rows: [] }, admin)).status, 403);
+    const me = (await t.call("GET", "/api/me", null, admin)).body;
+    assert.equal((await t.call("PATCH", `/api/users/${me.id}/plan`, { plan: "free" }, admin)).status, 403);
+    assert.ok(!me.permissions.includes("catalog:write") && me.permissions.includes("users:manage"));
   });
 });

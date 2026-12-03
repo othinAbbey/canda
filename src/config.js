@@ -42,6 +42,21 @@ export function loadConfig(env = process.env) {
     },
     // The Buildsuite360 team (adverts and daily social posts): only these sign-in emails, whatever their role.
     teamEmails: teamEmails(env),
+    // Sign-up verification codes (email and phone) expire after this many minutes.
+    verifyMinutes: num(env.VERIFY_CODE_MINUTES, 15),
+    // Verification emails and subcontracts-marketplace notices, sent through Resend. Without a key they are only logged.
+    mail: {
+      apiKey: env.RESEND_API_KEY || "",
+      from: env.MAIL_FROM || "Buildsuite360 <no-reply@buildsuite360.org>",
+      endpoint: (env.RESEND_ENDPOINT || "").trim() || undefined,      // test-only: point at a stand-in server
+    },
+    // Phone verification texts, sent through Africa's Talking. Without a key and username they are only logged.
+    sms: {
+      apiKey: env.AFRICASTALKING_API_KEY || "",
+      username: env.AFRICASTALKING_USERNAME || "",
+      senderId: env.AFRICASTALKING_SENDER_ID || "",
+      endpoint: (env.AFRICASTALKING_ENDPOINT || "").trim() || undefined,  // test-only: point at a stand-in server
+    },
     social: {
       auto: bool(env.SOCIAL_AUTO, true),            // make a draft each morning
       hour: num(env.SOCIAL_HOUR, 6),                 // from this hour, Kampala time (UTC+3)

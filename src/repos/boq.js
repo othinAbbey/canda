@@ -10,7 +10,7 @@ export const boqRepo = (db) => ({
   insert: (j) => db.query("INSERT INTO boq_jobs (id, user_id, filename, pdf_sha256, pdf, status, stage, created, updated) VALUES ($1,$2,$3,$4,$5,'queued','queued',$6,$6)",
     [j.id, j.userId, j.filename, j.sha256, j.pdf, j.at]),
   get: async (id) => view(await one(db, `SELECT ${COLS} FROM boq_jobs WHERE id = $1`, [id])),
-  list: async (userId, limit = 50) => (await db.query(`SELECT ${COLS} FROM boq_jobs ${userId ? "WHERE user_id = $1" : ""} ORDER BY id DESC LIMIT ${Number(limit)}`, userId ? [userId] : [])).map(view),
+  list: async (userId, limit = 50) => (await db.query(`SELECT ${COLS} FROM boq_jobs ${userId ? "WHERE user_id = $1" : ""} ORDER BY id DESC LIMIT ${Math.min(500, Math.max(1, Math.trunc(Number(limit)) || 50))}`, userId ? [userId] : [])).map(view),
   async update(id, patch, at) {
     const row = { ...patch, updated: at }, cols = Object.keys(row);
     if (cols.some((c) => c !== "updated" && !PATCHABLE.includes(c))) throw new Error("unexpected boq_jobs column");

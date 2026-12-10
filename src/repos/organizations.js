@@ -2,6 +2,7 @@ import { one } from "../db/index.js";
 
 export const organizationsRepo = (db) => ({
   byId: (id) => one(db, "SELECT * FROM organizations WHERE id = $1", [id]),
+  setDeletion: (id, at) => one(db, "UPDATE organizations SET deletion_requested_at = $1 WHERE id = $2 RETURNING *", [at, id]),
   create: (o) => one(db, "INSERT INTO organizations (id, name, created) VALUES ($1, $2, $3) RETURNING *", [o.id, o.name, o.created]),
   update: (id, patch) => one(
     db,

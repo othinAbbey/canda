@@ -6,6 +6,7 @@ import { Router } from "./router.js";
 import { readJson, readRaw } from "./reply.js";
 import { registerRoutes } from "../routes/index.js";
 import { ensureSecret } from "../auth/secret.js";
+import { needsAcceptance } from "../domain/legal.js";
 
 const DB_MESSAGE = { unique: "that already exists", fk: "a linked record (project, material, supplier or location) does not exist", check: "one of the values is not allowed (check status, priority or severity)", notnull: "a required field is missing" };
 
@@ -17,6 +18,7 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
   await svc.bids?.resume();
   svc.social?.start();
   svc.reminders?.start();
+  svc.maintenance?.start();
   const router = new Router();
   registerRoutes(router, svc, { config, db });
 
@@ -29,8 +31,8 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
     return { "Access-Control-Allow-Origin": origins.includes("*") ? "*" : o, Vary: "Origin", "Access-Control-Allow-Headers": "authorization, content-type",
       "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS", "Access-Control-Expose-Headers": "Content-Disposition" };
   };
-  const base = { "x-content-type-options": "nosniff", "cache-control": "no-store" };
-  const json = (req, res, status, body) => { res.writeHead(status, { "content-type": "application/json", ...base, ...cors(req) }); res.end(JSON.stringify(body)); };
+  const base = { "x-content-type-options": "nosniff", "cache-control": "no-store", "content-security-policy": "default-src 'none'; frame-ancestors 'none'", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin" };
+  const json = (req, res, status, body, extra = {}) => { res.writeHead(status, { "content-type": "application/json", ...base, ...cors(req), ...extra }); res.end(JSON.stringify(body)); };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -43,6 +45,8 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
       if (!route.opts.public) {
         user = await svc.accounts.authenticate(req.headers.authorization);
         if (route.opts.perm && !can(user, route.opts.perm)) throw new HttpError(403, "you do not have permission for that");
+        // Everyone must have accepted the CURRENT Terms and Privacy Policy (and confirmed being 18+) to use the service, on every way in: the website, the phone app, the API.
+        if (!route.opts.allowUnaccepted && needsAcceptance(user, config.legal)) throw new HttpError(403, "please accept the updated Terms of Service and Privacy Policy to continue");
       }
       const out = await route.handler({
         req, user, params, query: Object.fromEntries(url.searchParams), ip: clientIp(req),
@@ -58,11 +62,14 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
       json(req, res, out?.__status || 200, out?.__status ? out.body : out ?? {});
     } catch (e) {
       if (res.headersSent) return res.destroy();
-      if (e instanceof HttpError) return json(req, res, e.status, { error: e.message });
+      if (e instanceof HttpError) return json(req, res, e.status, { error: e.message }, e.retryAfter ? { "retry-after": String(e.retryAfter) } : {});
       if (e instanceof DbError) return json(req, res, 400, { error: DB_MESSAGE[e.kind] || "invalid data" });
       console.error(e);
       json(req, res, 500, { error: "server error" });
     }
   });
-  return { server, services: svc, close: () => new Promise((r) => { svc.social?.stop(); svc.reminders?.stop(); server.closeAllConnections?.(); server.close(() => r()); }) };
+  // Behind a proxy (Render) the default 5s keep-alive closes connections the proxy is still reusing, which shows up as random dropped requests from a device.
+  server.keepAliveTimeout = 120_000;
+  server.headersTimeout = 125_000;
+  return { server, services: svc, close: () => new Promise((r) => { svc.social?.stop(); svc.reminders?.stop(); svc.maintenance?.stop(); server.closeAllConnections?.(); server.close(() => r()); }) };
 }

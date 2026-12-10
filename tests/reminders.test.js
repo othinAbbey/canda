@@ -92,7 +92,7 @@ describe("reminders", () => {
     const code = codeOf(JSON.parse(JSON.stringify(sms.sent.at(-1))).replace(/.*message=/, "") && decodeURIComponent(sms.sent.at(-1).split("message=")[1]));
     assert.equal((await t.call("POST", "/api/me/phone/verify", { code }, token)).status, 200);
     const prefs = await t.call("PATCH", "/api/me/notifications", { remind_sms: true }, token);
-    assert.equal(prefs.status, 200); assert.equal(prefs.body.remind_sms, true); assert.equal(prefs.body.notify_subcontracts, true);   // others untouched
+    assert.equal(prefs.status, 200); assert.equal(prefs.body.remind_sms, true); assert.equal(prefs.body.notify_subcontracts, false);   // the other choices are untouched (and nothing starts pre-ticked)
     await t.call("POST", "/api/reminders", { title: "Site visit", remind_at: new Date(Date.now() + 30 * DAY).toISOString() }, token);
     const texts = sms.sent.length;
     await svc.tick(Date.now() + 30 * DAY + 3600000);

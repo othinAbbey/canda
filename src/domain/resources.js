@@ -2,7 +2,7 @@ import { ValidationError } from "../errors.js";
 
 /**
  * The simple "table of records" resources served by one generic set of routes.
- * Column types: text | number | date, a trailing "!" means required.
+ * Column types: text | number | date | url (https only), a trailing "!" means required.
  * `read` / `write` are permission names (see auth/permissions.js).
  * `org: true`  the table has its own organization_id: rows are private to one company.
  * `projectOf`  the row belongs to a project, so it is private to the project's company.
@@ -26,7 +26,7 @@ export const RESOURCES = {
   suppliers: { read: "catalog:read", write: "catalog:write",
     cols: { name: "text!", contact: "text", phone: "text", location_id: "text", notes: "text" } },
   tenders: { read: "tenders:read", write: "tenders:write", org: true,
-    cols: { source: "text", external_id: "text", title: "text!", buyer: "text", country: "text", description: "text", type: "text", method: "text", published: "date", deadline: "date", url: "text", status: "text", notes: "text", value: "number", currency: "text" } },
+    cols: { source: "text", external_id: "text", title: "text!", buyer: "text", country: "text", description: "text", type: "text", method: "text", published: "date", deadline: "date", url: "url", status: "text", notes: "text", value: "number", currency: "text" } },
   tender_searches: { read: "tenders:read", write: "tenders:write", org: true,
     cols: { name: "text!", keywords: "text", country: "text", source: "text" } },
   rates: { read: "catalog:read", write: "catalog:write",
@@ -35,7 +35,26 @@ export const RESOURCES = {
 /** The tables that make up "project data" (what /api/data returns). */
 export const PROJECT_TABLES = ["projects", "tasks", "costs", "logs", "issues"];
 
-/** Turn a request body into column values: only known columns, "" becomes null, numbers and dates checked. */
+/** Numbers that can never be negative, and ones with their own range. Everything else is held to +/- 1 trillion. */
+const NON_NEGATIVE = new Set(["budget", "amount", "price", "workers", "duration", "value", "cost", "sort_order"]);
+const RANGE = { percent: [0, 100] };
+/** Longest allowed text. Short names and titles are held to 200 characters, free-text notes to 5000. */
+const LONG = new Set(["description", "notes", "note", "detail", "work", "delays", "visitors", "safety"]);
+const SHORT_MAX = 200, LONG_MAX = 5000;
+const PHONE = /^[0-9+()\-\s.]{5,30}$/;
+const nice = (col) => col.replace(/_/g, " ");
+
+/** A real calendar date between 1900 and 2100, as YYYY-MM-DD. */
+export function isRealDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s)); if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return y >= 1900 && y <= 2100 && dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+// Pairs that must be in order when both are given.
+const ORDER = { projects: [["start", "end"]], tasks: [["start", "due"], ["baseline_start", "baseline_end"]] };
+
+/** Turn a request body into column values: only known columns, "" becomes null, every value checked for type, size, range and sense. */
 export function clean(resource, body, { partial = false } = {}) {
   const spec = RESOURCES[resource].cols, out = {};
   for (const [col, def] of Object.entries(spec)) {
@@ -44,15 +63,26 @@ export function clean(resource, body, { partial = false } = {}) {
     let v = body[col];
     if (v === "" || v === undefined) v = null;
     if (v !== null) {
-      if (type === "number") { v = Number(v); if (!Number.isFinite(v)) throw new ValidationError(`${col} must be a number`); }
-      else {
-        v = String(v).trim();
-        if (v.length > 5000) throw new ValidationError(`${col} is too long`);
-        if (type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new ValidationError(`${col} must be a date (YYYY-MM-DD)`);
+      if (type === "number") {
+        if (typeof v === "boolean" || (typeof v !== "number" && typeof v !== "string")) throw new ValidationError(`${nice(col)} must be a number`);
+        v = typeof v === "string" ? Number(v.trim().replace(/,/g, "")) : v;
+        if (!Number.isFinite(v) || Math.abs(v) > 1e12) throw new ValidationError(`${nice(col)} must be a sensible number`);
+        if (NON_NEGATIVE.has(col) && v < 0) throw new ValidationError(`${nice(col)} cannot be negative`);
+        if (RANGE[col] && (v < RANGE[col][0] || v > RANGE[col][1])) throw new ValidationError(`${nice(col)} must be between ${RANGE[col][0]} and ${RANGE[col][1]}`);
+      } else {
+        if (typeof v !== "string" && typeof v !== "number") throw new ValidationError(`${nice(col)} must be text`);
+        v = String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();          // control characters have no place in a record
+        const max = type === "text" && LONG.has(col) ? LONG_MAX : SHORT_MAX;
+        if (type === "url" ? v.length > 2000 : v.length > max) throw new ValidationError(`${nice(col)} is too long (at most ${type === "url" ? 2000 : max} characters)`);
+        if (type === "url" && !/^https:\/\/[^\s<>"']+$/i.test(v)) throw new ValidationError(`${nice(col)} must be a web address starting with https://`);
+        if (type === "date" && !isRealDate(v)) throw new ValidationError(`${nice(col)} must be a real date (YYYY-MM-DD)`);
+        if (col === "phone" && v && !PHONE.test(v)) throw new ValidationError("phone must be a phone number (digits, +, spaces, brackets and dashes)");
+        if (v === "") v = null;
       }
     }
     out[col] = v;
   }
-  if (!partial) for (const [col, def] of Object.entries(spec)) if (def.endsWith("!") && (out[col] === undefined || out[col] === null)) throw new ValidationError(`${col} is required`);
+  for (const [a, b] of ORDER[resource] || []) if (out[a] && out[b] && out[b] < out[a]) throw new ValidationError(`${nice(b)} cannot be before ${nice(a)}`);
+  if (!partial) for (const [col, def] of Object.entries(spec)) if (def.endsWith("!") && (out[col] === undefined || out[col] === null)) throw new ValidationError(`${nice(col)} is required`);
   return out;
 }

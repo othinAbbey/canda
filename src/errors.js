@@ -1,6 +1,6 @@
 /** Errors that cross layers. Routes turn them into HTTP responses; nothing else knows about HTTP. */
 export class HttpError extends Error {
-  constructor(status, message) { super(message); this.name = "HttpError"; this.status = status; }
+  constructor(status, message, retryAfter) { super(message); this.name = "HttpError"; this.status = status; if (retryAfter) this.retryAfter = retryAfter; }
 }
 export class ValidationError extends HttpError {
   constructor(message) { super(400, message); this.name = "ValidationError"; }

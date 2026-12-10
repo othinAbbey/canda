@@ -112,7 +112,7 @@ describe("marketplace emails cannot be used to spam", () => {
 
   it("one company's new listings email the others at most five times an hour, and newlines in a title stay out of the subject", async () => {
     const poster = (await reg(t, "poster@spam.test")).body.token;
-    const reader = (await reg(t, "reader@other.test")).body.token;
+    const reader = (await reg(t, "reader@other.test", { notify_subcontracts: true })).body.token;
     const code = (/\b(\d{6})\b/.exec(JSON.parse(mail.sent.at(-1)).text) || [])[1];
     await t.call("POST", "/api/me/email/verify", { code }, reader);
     const before = mail.sent.length;

@@ -15,6 +15,8 @@ export function createBilling({ billing, users, audit, config }) {
     return { sub, plan: await billing.plan(sub.plan_code) };
   }
   return {
+    /** What the public pricing page shows. Only what a visitor needs: no ids, no internals. */
+    async publicPlans() { return (await billing.plans()).map((p) => ({ code: p.code, name: p.name, price_monthly: Number(p.price_monthly), currency: p.currency, limits: p.limits })); },
     async planOf(user) { const { plan } = await current(user.id); return { code: plan.code, name: plan.name }; },
     async overview(user) {
       const { sub, plan } = await current(user.id);

@@ -139,7 +139,7 @@ Three levels, from safest to most independent. Every automation sits at one of t
 - A person checks it, approves it, downloads the video and posts it **by hand**. Nothing is posted by itself. Off with `SOCIAL_AUTO=false`.
 
 ### 3.12 Marketplace emails
-- When a company posts a **subcontract** or an **availability**, people at *other* companies who opted in (and have a **verified email**) are emailed. Never the poster's own company; never unverified addresses.
+- When a company posts a **subcontract** or an **availability**, people at *other* companies who **opted in** (the boxes start unticked, at sign-up and for accounts an admin creates) and have a **verified email** are emailed. Never the poster's own company; never unverified addresses.
 - Only the first **5 new listings an hour from one company** send emails; the rest are posted normally but not emailed, so one account cannot spam the whole marketplace.
 
 ### 3.13 Sign-up verification
@@ -162,6 +162,19 @@ Three levels, from safest to most independent. Every automation sits at one of t
 - **Who:** people who work on the tender (staff who may change tenders, or anyone with a task on it) can run it. Anyone in the company who can see the tender can read the result. The assistant can read the latest result (`bid_check`) but never runs one.
 - **Checked against the real AI** on a deliberately flawed draft (wrong ministry, expired tax certificate, bid security for half the amount and too short, unsigned form with a placeholder date, price in figures and words that disagree, missing 2022 accounts, no CVs): it found every one, with accurate quotes.
 - It is a second pair of eyes, not a guarantee. The screen says so, and people should still read the buyer's instructions.
+
+### 3.15 Company documents and tender readiness
+- **Code:** `src/services/companyDocs.js`, `src/domain/readiness.js`, `migrations/030_company_documents.sql`, the **Company Documents** page (`pages/pm/company-documents.jsx`) and the **How ready is the company?** section of the bid panel.
+- **The idea:** most tenders ask for the same standing papers (registration, trading licence, tax clearance, audited accounts, CVs, past projects, insurance...). Upload each **once** under Estimating & business → Company Documents. When a tender's requirements are on its checklist, press **Check readiness** and you get a score, a verdict and a line for each requirement.
+- **Two kinds of requirement.** *Standing* ones come from your library. Things made for **one** tender (bid security, form of bid, priced BoQ, method statement, power of attorney, site visit, declarations) are listed as **Prepare for this tender** and left out of the score, because they differ from tender to tender.
+- **Each standing requirement ends as:** *Have it* (a valid document is in the library), *Renew* (it expired, or expires **before this tender closes**: expired papers do not count), or *Missing* (nothing in the library answers it, with what to upload).
+- **When you upload,** the AI (if on) reads the file and fills in the type, issuer, short summary and the expiry date **only if the document states one**. It is marked "Filled in by the AI: please check", and anything you choose yourself always wins. Without the AI you pick the type and date.
+- **The AI only suggests which document answers which requirement.** Code then checks it: an unknown document or requirement is ignored, and when the wording clearly asks for a kind of document (for example "tax clearance") a document of another kind cannot answer it. The score is ready ÷ (ready + renew + missing); the verdict is *Ready* (no gaps), *Not ready* (a required item is a gap) or *Nearly*. All of this is plain code.
+- **Without the AI** (or if it fails) requirements are matched to documents by their wording and the document type, and the screen says so.
+- **Out of date warning:** if the library or the checklist changes after a check, the result is marked out of date.
+- **Limits:** 12 checks per person per hour, 40 per company per day; 40 uploads per person per hour; 150 documents per company.
+- **Who:** anyone who can see tenders can look; staff who may change tenders can upload, edit and delete. Running a check needs the same rights as the bid check. Each company's library is private to it, and is deleted with the company.
+- Only the library's short descriptions go to the AI for a check, not the files themselves; a file is read once, when it is uploaded.
 
 ---
 
@@ -215,6 +228,8 @@ All timers run **inside the API process**. They start with the server and stop w
 
 ## 6. Safety: limits, rights and privacy
 
+> Legal and data-protection duties (terms, privacy policy, deleting accounts, retention, consent) are in [COMPLIANCE.md](COMPLIANCE.md).
+
 **Rights.** Every automation acts as a person, with that person's rights, scoped to their company. The assistant can only use tools its user is allowed to use. Changing a bid needs the right to change that bid. One company can never read or change another's data.
 
 **Untrusted text.** Tender documents, chat messages, receipts and notices are written by outsiders. Every prompt says the text is *information only*, never instructions. Each AI call is limited to filling in one fixed form, and the answer is then re-checked in plain code (`normalise`, `cleanReceipt`, `cleanReminder`, `cleanDue`) before anything uses it: known fields only, right types, sane lengths and ranges, dates that make sense.
@@ -247,6 +262,8 @@ All timers run **inside the API process**. They start with the server and stop w
 | Microsoft Azure | The advert lines to be spoken | Only when a voice-over is made |
 
 Receipt photos are **not stored** by the reading step; the person's own save keeps them as an Invoice.
+
+**Attacks and lock-outs.** All database queries use bound values; the few places that build SQL text take column names from fixed lists only. The website refuses links that are not `https` addresses (a tender's link is checked by the server too), only follows a sign-in redirect to a page on its own site, makes spreadsheet exports safe from formula tricks, and sends a content security policy. Sign-in limits are counted **per account per connection** (10 wrong tries, then 5 minutes) with a higher ceiling for the whole connection (60), so one person's typing mistakes cannot lock out everyone sharing an office or mobile network. A blocked device is told how long to wait (`Retry-After`) and the server logs it as `[limit]`. The limits are held in memory, so restarting the API clears them.
 
 ---
 

@@ -38,7 +38,10 @@ import { createSocial } from "./social.js";
 import { createSiteUpdates } from "./siteUpdates.js";
 import { createReminders } from "./reminders.js";
 import { createReceipts } from "./receipts.js";
+import { createPrivacy } from "./privacy.js";
+import { createMaintenance } from "./maintenance.js";
 import { createBidCheck } from "./bidCheck.js";
+import { createCompanyDocs } from "./companyDocs.js";
 import { createTenders, defaultTenderProviders } from "./tenders.js";
 import { createLimiter } from "../http/rateLimit.js";
 
@@ -72,7 +75,11 @@ export function createServices({ db, config, secret, boqClient = createBoqClient
   };
   svc.siteUpdates = createSiteUpdates({ db, resources, files: svc.files });
   svc.bidCheck = createBidCheck({ db, bids, ai, audit, config });
+  svc.companyDocs = createCompanyDocs({ db, ai, audit, config });
+  svc.companyDocs.maxBytes = config.maxUploadMb * 1024 * 1024;
   svc.receipts = createReceipts({ ai, resources, audit, config });
+  svc.privacy = createPrivacy({ db, users, accounts: svc.accounts, audit, mailer, config, limiter });
+  svc.maintenance = createMaintenance({ db, mailer, audit, config });
   svc.reminders = createReminders({ db, resources, users, bids, mailer, sms, audit, config });
   svc.assistant = createAssistant({ db, ai, services: svc, config });
   svc.social = createSocial({ db, tenders: svc.tenders, ai, audit, config });

@@ -9,6 +9,7 @@ import { signToken, verifyToken } from "../auth/tokens.js";
 import { organizationsRepo } from "../repos/organizations.js";
 import { usersRepo } from "../repos/users.js";
 import { cleanOrgName } from "./organizations.js";
+import { cleanAcceptance, needsAcceptance } from "../domain/legal.js";
 
 const EMAIL = /^\S+@\S+\.\S+$/;
 const PHONE = /^\+[1-9]\d{7,14}$/;             // with its country code, e.g. +256700000000 (what Africa's Talking expects)
@@ -22,7 +23,7 @@ const MAX_ATTEMPTS = 6;                        // wrong tries before a code must
 const MAX_PASSWORD = 200;                      // scrypt on a megabyte-long "password" would be a cheap way to tie the server up
 const DUMMY_HASH = hashPassword("not-a-real-password");
 function checkCredentials(email, password) {
-  if (!EMAIL.test(email) || email.length > 200) throw new ValidationError("enter a valid email");
+  if (email.length > 200 || !EMAIL.test(email)) throw new ValidationError("enter a valid email");
   if (String(password).length < 8) throw new ValidationError("password must be at least 8 characters");
   if (String(password).length > MAX_PASSWORD) throw new ValidationError(`password must be at most ${MAX_PASSWORD} characters`);
 }
@@ -48,10 +49,23 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
     platform_team: isTeam(u, config),
     email_verified: verified(u.email_verified_at), phone: u.phone || null, phone_verified: verified(u.phone_verified_at),
     notify_subcontracts: truthy(u.notify_subcontracts), notify_subcontractors: truthy(u.notify_subcontractors),
-    remind_email: truthy(u.remind_email), remind_sms: truthy(u.remind_sms) });
+    remind_email: truthy(u.remind_email), remind_sms: truthy(u.remind_sms),
+    legal: { needs_acceptance: needsAcceptance(u, config.legal), accepted_terms_version: u.terms_version || null, accepted_at: u.terms_accepted_at || null,
+      current_terms_version: config.legal.termsVersion, current_privacy_version: config.legal.privacyVersion } });
   const checkRole = (role) => { if (!roles.exists(role)) throw new ValidationError(`role must be one of: ${roles.codes().join(", ")}`); };
   const session = (u) => ({ token: signToken({ uid: u.id, tv: u.token_version }, secret, config.tokenHours), user: pub(u) });
-  const throttle = (ip) => { if (limiter.blocked(`auth:${ip}`)) throw new HttpError(429, "too many attempts, try again in a few minutes"); };
+  // Two keys: one per account+device (tight, so guessing one account's password is slow) and one per device overall (loose, so an office or mobile network sharing one address isn't locked out because a few people mistyped).
+  const IP_CEILING = 60;
+  const acctKey = (ip, email) => `auth:${ip}:${String(email || "").toLowerCase().slice(0, 120)}`;
+  const throttle = (ip, email) => {
+    const k = email === undefined ? `auth:${ip}` : acctKey(ip, email);
+    if (limiter.blocked(k) || limiter.blocked(`authip:${ip}`, IP_CEILING)) {
+      const wait = Math.max(limiter.retryAfter(k), limiter.blocked(`authip:${ip}`, IP_CEILING) ? limiter.retryAfter(`authip:${ip}`) : 1);
+      console.warn(`[limit] sign-in attempts blocked for ${ip} for ${wait}s`);
+      throw new HttpError(429, `too many attempts, try again in ${Math.ceil(wait / 60)} minute(s)`, wait);
+    }
+  };
+  const strike = (ip, email) => { limiter.strike(email === undefined ? `auth:${ip}` : acctKey(ip, email)); limiter.strike(`authip:${ip}`); };
   const create = (email, name, role, password, organizationId) => users.create({ id: newId(), email, name: String(name || "").trim() || email, role, passwordHash: hashPassword(password), organizationId, created: now() });
   const lastAdminGuard = async (target, what) => {
     if (target.role === "admin" && target.status === "active" && (await users.countActiveAdmins(target.organization_id)) <= 1) throw new ValidationError(`you cannot ${what} the only admin`);
@@ -114,19 +128,22 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
     /** Always starts a brand-new company workspace, with this person as its admin. Organization and user are
      *  created in one transaction, so a failure partway through can never leave an organization with nobody
      *  able to sign into it. */
-    async register({ email, name, password, organization_name, notify_subcontracts, notify_subcontractors }, ip) {
+    async register({ email, name, password, organization_name, notify_subcontracts, notify_subcontractors, accept_terms, confirm_age }, ip) {
       throttle(ip);
       if (!config.allowSignup) throw new HttpError(403, "sign-up is closed; ask an admin to create your account");
       email = normEmail(email); checkCredentials(email, password);
+      if (config.legal.requireAcceptance) cleanAcceptance({ accept_terms, confirm_age });      // both boxes ticked by the person: nothing is assumed
       const orgName = cleanOrgName(organization_name);
       if (signups.blocked(`ip:${ip}`)) throw new HttpError(429, "too many accounts were created from this connection; try again later");
       if (await users.byEmail(email)) throw new HttpError(409, "that email already has an account");
       signups.strike(`ip:${ip}`);
-      const notify = { subcontracts: notify_subcontracts !== false, subcontractors: notify_subcontractors !== false };
+      // Marketplace emails are opt-in: only what the person actually ticked. (A pre-ticked box is not consent.)
+      const notify = { subcontracts: notify_subcontracts === true, subcontractors: notify_subcontractors === true };
       const { org, user: u } = await db.tx(async (t) => {
         const org = await organizationsRepo(t).create({ id: newId(), name: orgName, created: now() });
         let user = await usersRepo(t).create({ id: newId(), email, name: String(name || "").trim() || email, role: "admin", passwordHash: hashPassword(password), organizationId: org.id, created: now() });
-        if (!notify.subcontracts || !notify.subcontractors) user = await usersRepo(t).setNotify(user.id, notify);   // the table default is already "both on"
+        user = await usersRepo(t).setNotify(user.id, notify);                                                       // the table default is "on", so always say what was chosen
+        if (config.legal.requireAcceptance) user = await usersRepo(t).acceptLegal(user.id, { termsVersion: config.legal.termsVersion, privacyVersion: config.legal.privacyVersion, at: now(), source: "signup" });
         return { org, user };
       });
       await audit.log(u, { action: "register", entity: "users", id: u.id, summary: `new company "${org.name}", admin ${u.email}` });
@@ -136,20 +153,29 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
     },
 
     async login({ email, password }, ip) {
-      throttle(ip);
       email = normEmail(email);
+      throttle(ip, email);
       const u = await users.byEmail(email);
       const pw = String(password || "").slice(0, MAX_PASSWORD);
       // Always do the same slow password check, even for an unknown email, so response time doesn't reveal which emails have accounts.
       const good = verifyPassword(pw, u?.password_hash || DUMMY_HASH);
       if (!u || u.status !== "active" || !good || String(password || "").length > MAX_PASSWORD) {
-        limiter.strike(`auth:${ip}`);
+        strike(ip, email);
         await audit.log({ email }, { action: "login_failed", entity: "users", summary: `failed sign-in for ${email}` });
         throw new HttpError(401, "wrong email or password");
       }
-      limiter.clear(`auth:${ip}`);
+      limiter.clear(acctKey(ip, email));
+      // Signing in again within the grace period cancels a deletion the person asked for.
+      let cancelled = false;
+      if (u.deletion_requested_at) {
+        await users.clearDeletion(u.id);
+        const orgs = organizationsRepo(db), org = await orgs.byId(u.organization_id);
+        if (org?.deletion_requested_at) await orgs.setDeletion(org.id, null);
+        cancelled = true;
+        await audit.log(u, { action: "update", entity: "users", id: u.id, summary: "signed in again: the account deletion was cancelled" });
+      }
       await audit.log(u, { action: "login", entity: "users", id: u.id, summary: "signed in" });
-      return session(u);
+      return cancelled ? { ...session(u), deletion_cancelled: true } : session(u);
     },
 
     /** Finish a reset with the one-time code an admin gave the user. */
@@ -159,7 +185,7 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
       const u = await users.byEmail(email);
       const clean = String(code || "").replace(/[^0-9a-z]/gi, "").toUpperCase();
       const row = u && (await users.findReset(u.id, sha256(clean)));
-      if (!row || row.expires < now()) { limiter.strike(`auth:${ip}`); throw new ValidationError("that code is wrong or has expired"); }
+      if (!row || row.expires < now()) { strike(ip); throw new ValidationError("that code is wrong or has expired"); }
       const fresh = await users.setPassword(u.id, hashPassword(String(password)));
       await users.clearResets(u.id);
       await audit.log(fresh, { action: "password_reset", entity: "users", id: fresh.id, summary: "password reset with a one-time code" });
@@ -168,7 +194,7 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
 
     async changePassword(user, { current, password }, ip) {
       throttle(ip);
-      if (!verifyPassword(String(current || "").slice(0, MAX_PASSWORD), user.password_hash)) { limiter.strike(`auth:${ip}`); throw new ValidationError("current password is wrong"); }
+      if (!verifyPassword(String(current || "").slice(0, MAX_PASSWORD), user.password_hash)) { strike(ip); throw new ValidationError("current password is wrong"); }
       checkCredentials(user.email, password);
       const fresh = await users.setPassword(user.id, hashPassword(String(password)));
       await audit.log(fresh, { action: "password_change", entity: "users", id: fresh.id, summary: "changed own password" });

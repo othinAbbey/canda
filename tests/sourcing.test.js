@@ -136,7 +136,7 @@ describe("catalog suggestions need admin approval", () => {
   it("suppliers and locations go through the same flow", async () => {
     const loc = (await t.call("POST", "/api/proposals", { kind: "location", payload: { region: "Central", district: "Newtown" } }, user)).body;
     const l = (await t.call("POST", `/api/proposals/${loc.id}/approve`, {}, admin)).body.result_id;
-    const sup = (await t.call("POST", "/api/proposals", { kind: "supplier", payload: { name: "New Cement Depot", phone: "0700", location_id: l } }, user)).body;
+    const sup = (await t.call("POST", "/api/proposals", { kind: "supplier", payload: { name: "New Cement Depot", phone: "0700 123456", location_id: l } }, user)).body;
     const made = (await t.call("POST", `/api/proposals/${sup.id}/approve`, {}, admin)).body.result_id;
     assert.equal((await t.call("GET", `/api/suppliers/${made}`, null, user)).body.location_id, l);
   });

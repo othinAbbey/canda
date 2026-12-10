@@ -40,24 +40,24 @@ describe("signing up: email and phone verification, and marketplace notification
   });
   after(async () => { await t.close(); await new Promise((r) => mail.server.close(r)); await new Promise((r) => sms.server.close(r)); });
 
-  it("sends a code by email on sign-up; the new account starts unverified and opted in to both notifications", async () => {
+  it("sends a code by email on sign-up; the new account starts unverified and NOT opted in to marketplace emails (nothing is pre-ticked)", async () => {
     const before = mail.sent.length;
     const r = await t.call("POST", "/api/auth/register", { email: "new@alpha.test", password: "password123", name: "New", organization_name: "Alpha Ltd" });
     assert.equal(r.status, 201);
     const me = (await t.call("GET", "/api/me", null, r.body.token)).body;
     assert.equal(me.email_verified, false);
     assert.equal(me.phone, null); assert.equal(me.phone_verified, false);
-    assert.equal(me.notify_subcontracts, true); assert.equal(me.notify_subcontractors, true);
+    assert.equal(me.notify_subcontracts, false); assert.equal(me.notify_subcontractors, false);
     assert.equal(mail.sent.length, before + 1);
     assert.equal(mail.sent[before].to, "new@alpha.test");
     assert.match(mail.sent[before].subject, /verify your email/i);
     assert.match(mail.sent[before].text, /\b\d{6}\b/);
   });
 
-  it("a sign-up can turn either notification off from the start", async () => {
-    const r = await t.call("POST", "/api/auth/register", { email: "quiet@beta.test", password: "password123", name: "Quiet", organization_name: "Beta Ltd", notify_subcontracts: false });
+  it("a sign-up can opt in to either marketplace email, and only what was ticked is on", async () => {
+    const r = await t.call("POST", "/api/auth/register", { email: "quiet@beta.test", password: "password123", name: "Quiet", organization_name: "Beta Ltd", notify_subcontracts: true });
     const me = (await t.call("GET", "/api/me", null, r.body.token)).body;
-    assert.equal(me.notify_subcontracts, false); assert.equal(me.notify_subcontractors, true);
+    assert.equal(me.notify_subcontracts, true); assert.equal(me.notify_subcontractors, false);
   });
 
   it("verifying: too soon is refused, a wrong code is refused (and counted), the right code verifies, and it cannot be replayed", async () => {
@@ -141,7 +141,7 @@ describe("the subcontracts marketplace emails opted-in, verified people at OTHER
     const aReg = await t.call("POST", "/api/auth/register", { email: "owner@alpha.test", password: "password123", organization_name: "Alpha Ltd" });
     a = aReg.body.token; await verifyEmail(a);
 
-    const bReg = await t.call("POST", "/api/auth/register", { email: "owner@beta.test", password: "password123", organization_name: "Beta Ltd" });
+    const bReg = await t.call("POST", "/api/auth/register", { email: "owner@beta.test", password: "password123", organization_name: "Beta Ltd", notify_subcontracts: true, notify_subcontractors: true });
     b = bReg.body.token; await verifyEmail(b);
 
     await t.call("POST", "/api/users", { email: "teammate@beta.test", password: "password123", role: "viewer" }, b);

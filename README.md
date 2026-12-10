@@ -16,6 +16,10 @@ The first account created through `POST /api/auth/register` becomes the admin. L
 
 Reminders, the project assistant, bid reading, receipt reading, the offline phone app, follow-ups and more: **[docs/AUTOMATION.md](docs/AUTOMATION.md)** explains what each does, what it costs, every setting, the safety limits, and how to add the next one.
 
+## Legal and data protection
+
+Terms, privacy and cookie texts, accepting them (and confirming 18+), account deletion with a grace period, downloading your data, retention, clear subscription terms: **[docs/COMPLIANCE.md](docs/COMPLIANCE.md)** says what is built, what you must do before launch (lawyer review, PDPO registration, provider agreements), and the known gaps. **It is not legal advice.**
+
 ## Layout (read top to bottom)
 
     migrations/        plain SQL schema, numbered, never edited after release

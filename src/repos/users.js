@@ -1,4 +1,5 @@
 import { count, one } from "../db/index.js";
+import { newId } from "../ids.js";
 
 export const usersRepo = (db) => ({
   byId: (id) => one(db, "SELECT * FROM users WHERE id = $1", [id]),
@@ -7,13 +8,25 @@ export const usersRepo = (db) => ({
   countActiveAdmins: (organizationId) => count(db, "SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active' AND organization_id = $1", [organizationId]),
   /** Scoped to one organization -- an admin must never see or manage accounts belonging to a different company. */
   list: (organizationId) => db.query("SELECT id, email, name, role, status, created FROM users WHERE organization_id = $1 ORDER BY created, id", [organizationId]),
-  create: (u) => one(db, "INSERT INTO users (id, email, name, role, status, password_hash, token_version, organization_id, created) VALUES ($1,$2,$3,$4,'active',$5,0,$6,$7) RETURNING *",
+  create: (u) => one(db, "INSERT INTO users (id, email, name, role, status, password_hash, token_version, organization_id, created, notify_subcontracts, notify_subcontractors) VALUES ($1,$2,$3,$4,'active',$5,0,$6,$7,FALSE,FALSE) RETURNING *",
     [u.id, u.email, u.name, u.role, u.passwordHash, u.organizationId, u.created]),
   /** Changing the password bumps token_version, which invalidates every token issued before. */
   setPassword: (id, hash) => one(db, "UPDATE users SET password_hash = $1, token_version = token_version + 1 WHERE id = $2 RETURNING *", [hash, id]),
   setRole: (id, role) => one(db, "UPDATE users SET role = $1 WHERE id = $2 RETURNING *", [role, id]),
   setStatus: (id, status) => one(db, "UPDATE users SET status = $1, token_version = token_version + 1 WHERE id = $2 RETURNING *", [status, id]),
   remove: (id) => one(db, "DELETE FROM users WHERE id = $1 RETURNING *", [id]),
+
+  /** Records what was accepted: the person's current versions, and one evidence row for each of the terms, the privacy policy and the 18+ confirmation. */
+  async acceptLegal(id, { termsVersion, privacyVersion, at, source }) {
+    const u = await one(db, "UPDATE users SET terms_version = $1, terms_accepted_at = $2, privacy_version = $3, age_confirmed_at = COALESCE(age_confirmed_at, $2) WHERE id = $4 RETURNING *", [termsVersion, at, privacyVersion, id]);
+    for (const [kind, version] of [["terms", termsVersion], ["privacy", privacyVersion], ["age", "18+"]]) await db.query("INSERT INTO consents (id, user_id, kind, version, at, source) VALUES ($1,$2,$3,$4,$5,$6)", [newId(), id, kind, version, at, source]);
+    return u;
+  },
+  consentsOf: (id) => db.query("SELECT kind, version, at, source FROM consents WHERE user_id = $1 ORDER BY at, id", [id]),
+  /** Marks the account for deletion and signs it out everywhere (the token version moves on). */
+  setDeletion: (id, at) => one(db, "UPDATE users SET deletion_requested_at = $1, token_version = token_version + 1 WHERE id = $2 RETURNING *", [at, id]),
+  clearDeletion: (id) => one(db, "UPDATE users SET deletion_requested_at = NULL WHERE id = $1 RETURNING *", [id]),
+  countActiveInOrganization: (organizationId) => count(db, "SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND organization_id = $1", [organizationId]),
 
   /** Setting a phone always clears its verification: a new number has not been proved yet. */
   setPhone: (id, phone) => one(db, "UPDATE users SET phone = $1, phone_verified_at = NULL WHERE id = $2 RETURNING *", [phone, id]),

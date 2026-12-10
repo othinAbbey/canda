@@ -47,6 +47,27 @@ export function loadConfig(env = process.env) {
     teamEmails: teamEmails(env),
     // Reminders: a timer checks every few minutes; bid-deadline reminders (7, 3, 1 days before, and on the day) go out from this hour, Kampala time.
     reminders: { auto: bool(env.REMINDERS_AUTO, true), hour: num(env.REMINDERS_HOUR, 8) },
+    // Legal: which version of the Terms and Privacy Policy people must have accepted, who runs the service (shown on the legal pages),
+    // and how long a deleted account waits before its data is removed for good. REQUIRE_TERMS_ACCEPTANCE=false switches the gate off (tests only).
+    legal: {
+      requireAcceptance: bool(env.REQUIRE_TERMS_ACCEPTANCE, true),
+      termsVersion: (env.TERMS_VERSION || "2026-12-10").trim(),
+      privacyVersion: (env.PRIVACY_VERSION || "2026-12-10").trim(),
+      deleteGraceDays: num(env.DELETE_GRACE_DAYS, 14),
+      controller: {
+        product: (env.LEGAL_PRODUCT || "Buildsuite360").trim(),
+        name: (env.LEGAL_NAME || "").trim(),                 // the legal entity that runs the service
+        address: (env.LEGAL_ADDRESS || "").trim(),
+        email: (env.LEGAL_EMAIL || "").trim(),               // privacy and legal enquiries
+        phone: (env.LEGAL_PHONE || "").trim(),
+        country: (env.LEGAL_COUNTRY || "Uganda").trim(),
+        pdpo_registration: (env.PDPO_REGISTRATION || "").trim(),   // registration with Uganda's Personal Data Protection Office
+      },
+    },
+    // How long some kinds of data are kept (days; 0 = keep). See docs/COMPLIANCE.md.
+    retention: { auditDays: num(env.RETENTION_AUDIT_DAYS, 1095), contactDays: num(env.RETENTION_CONTACT_DAYS, 365) },
+    // A timer that removes accounts whose deletion period is over, and old data (daily). false = off.
+    maintenance: { auto: bool(env.MAINTENANCE_AUTO, true) },
     // Sign-up verification codes (email and phone) expire after this many minutes.
     verifyMinutes: num(env.VERIFY_CODE_MINUTES, 15),
     // Verification emails and subcontracts-marketplace notices, sent through Resend. Without a key they are only logged.

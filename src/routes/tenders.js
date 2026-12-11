@@ -15,6 +15,10 @@ export default function tenderRoutes(r, { tenders, tenderWork, bids, bidCheck })
   // Progress: the checklist of requirements, progress notes and the bid stage. Who may see or change a task is decided in the service.
   r.get("/api/tender_task_stages", read, () => tenderWork.stages());
   r.get("/api/tender_tasks/:id", read, (c) => tenderWork.detail(c.user, c.params.id));
+  // Documents uploaded for a task are also kept under Company Documents.
+  r.get("/api/tender_tasks/:id/documents", read, (c) => tenderWork.documents(c.user, c.params.id));
+  r.post("/api/tender_tasks/:id/documents", read, async (c) => created(await tenderWork.uploadDocument(c.user, c.params.id, { name: c.query.name, kind: c.query.kind, expires: c.query.expires, note: c.query.note, bytes: await c.raw(tenderWork.maxBytes) })));
+  r.get("/api/tender_tasks/:id/documents/:doc/download", read, async (c) => { const f = await tenderWork.downloadDocument(c.user, c.params.id, c.params.doc); return file({ name: f.name, type: f.mime || "application/octet-stream", data: Buffer.from(f.data) }); });
   r.post("/api/tender_tasks/:id/requirements", read, async (c) => created(await tenderWork.addRequirements(c.user, c.params.id, await c.json())));
   r.post("/api/tender_tasks/:id/read_requirements", read, async (c) => tenderWork.readRequirements(c.user, c.params.id, await c.json()));
   r.post("/api/tender_tasks/:id/updates", read, async (c) => created(await tenderWork.postUpdate(c.user, c.params.id, await c.json())));

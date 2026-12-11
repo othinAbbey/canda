@@ -59,7 +59,10 @@ export function createServices({ db, config, secret, boqClient = createBoqClient
   const organizations = createOrganizations({ repo: organizationsRepo(db), audit });
   const mailer = createMailer(config.mail), sms = createSms(config.sms);
   const notifications = createNotifications({ users, mailer, audit });
+  const companyDocs = createCompanyDocs({ db, ai, audit, config });
+  companyDocs.maxBytes = config.maxUploadMb * 1024 * 1024;
   const svc = {
+    companyDocs,
     audit, resources, billing, schedule, roles, organizations, bids,
     accounts: createAccounts({ db, users, roles, audit, config, secret, limiter, mailer, sms, verifications: verificationsRepo(db) }),
     summary: createSummary({ resources, stats: projectStatsRepo(db), audit: auditR, files: filesRepo(db) }),
@@ -69,14 +72,12 @@ export function createServices({ db, config, secret, boqClient = createBoqClient
     files: createFiles({ files: filesRepo(db), resources, audit, config }),
     boq: createBoq({ boq: boqRepo(db), client: boqClient, billing, audit, config }),
     tenders: createTenders({ db, providers: tenderProviders ?? defaultTenderProviders(config) }),
-    tenderWork: createTenderWork({ db, roles, audit, bids }),
+    tenderWork: createTenderWork({ db, roles, audit, bids, companyDocs }),
     market: createMarket({ db, audit, notify: notifications }),
     contact: createContact({ messages: messagesRepo(db), organizations, audit, limiter }),
   };
   svc.siteUpdates = createSiteUpdates({ db, resources, files: svc.files });
   svc.bidCheck = createBidCheck({ db, bids, ai, audit, config });
-  svc.companyDocs = createCompanyDocs({ db, ai, audit, config });
-  svc.companyDocs.maxBytes = config.maxUploadMb * 1024 * 1024;
   svc.receipts = createReceipts({ ai, resources, audit, config });
   svc.privacy = createPrivacy({ db, users, accounts: svc.accounts, audit, mailer, config, limiter });
   svc.maintenance = createMaintenance({ db, mailer, audit, config });

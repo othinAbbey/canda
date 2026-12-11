@@ -89,7 +89,7 @@ export function createCompanyDocs({ db, ai, audit, config, clock = () => Date.no
       return { kinds: this.kinds, documents: docs, expiring: expiring(docs, today()).map((d) => ({ id: d.id, name: d.title || d.name, expires: d.expires, left: d.left })) };
     },
 
-    async upload(actor, { name, kind, expires, note, bytes }) {
+    async upload(actor, { name, kind, expires, note, bytes, task = null }) {
       if (uploads.blocked(actor.id)) throw new HttpError(429, "a lot of documents were uploaded recently: try again in a while", uploads.retryAfter(actor.id));
       const clean = path.basename(String(name || "file").replace(/\\/g, "/")).replace(/[\x00-\x1f]/g, "").slice(0, 150) || "file";
       const ext = path.extname(clean).slice(1).toLowerCase();
@@ -102,11 +102,14 @@ export function createCompanyDocs({ db, ai, audit, config, clock = () => Date.no
       const auto = !kind || !expires ? await classify(clean, ext, bytes) : null;          // the person's own choices always win over the AI's
       const row = { name: clean, mime: MIME[ext] || "application/octet-stream", size: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
         kind: kind || auto?.kind || "other", title: auto?.title || null, issuer: auto?.issuer || null, expires: expires || auto?.expires || null, summary: auto?.summary || null,
-        note: String(note || "").slice(0, 500) || null, classified_by: kind ? "person" : auto ? "ai" : null, uploaded_by: actor.id, data: bytes };
+        note: String(note || "").slice(0, 500) || null, classified_by: kind ? "person" : auto ? "ai" : null, uploaded_by: actor.id, task, data: bytes };
       const id = await repo.insert(actor.organization_id, row);
       await audit.log(actor, { action: "upload", entity: "company_documents", id, summary: `${clean} (${kindLabel(row.kind)})` });
       return state(await repo.meta(id, actor.organization_id));
     },
+
+    /** The documents uploaded for one task. The caller has already checked that the person may see the task. */
+    async forTask(actor, taskId) { return (await repo.forTask(taskId, actor.organization_id)).map(state); },
 
     async update(actor, id, body = {}) {
       const cur = await repo.meta(id, actor.organization_id); if (!cur) throw notFound("document not found");

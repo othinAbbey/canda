@@ -14,7 +14,7 @@ const STAGE_KEYS = STAGES.map(([k]) => k), STAGE_NAME = Object.fromEntries(STAGE
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** Pipeline totals, the list of people tasks can go to, and tender tasks with copies. */
-export function createTenderWork({ db, roles, audit, bids }) {
+export function createTenderWork({ db, roles, audit, bids, companyDocs }) {
   const tenders = resourcesRepo(db), repo = tenderWorkRepo(db), users = usersRepo(db);
   const staff = async (actor) => (await users.list(actor.organization_id)).filter((u) => u.status === "active");   // own company only
   const person = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, role_name: roles.nameOf(u.role) });
@@ -52,6 +52,7 @@ export function createTenderWork({ db, roles, audit, bids }) {
   const mustEdit = (a) => { if (!a.edit) throw new HttpError(403, "only the person the task is assigned to, or someone who assigns tasks, can change its progress"); };
 
   return {
+    maxBytes: companyDocs.maxBytes,
     /** Value of the pipeline per currency. Currencies are never mixed: UGX is shown on its own. */
     async summary(actor) {
       const rows = await repo.summary(actor.organization_id), sum = (statuses) => {
@@ -159,6 +160,18 @@ export function createTenderWork({ db, roles, audit, bids }) {
     },
 
     // The checklist lives on the tender (services/bids.js). These keep the task-based addresses working.
+    /** Documents uploaded for this task. They are kept in the company library too. Whoever can see the task can list and download them. */
+    async documents(actor, id) { await access(actor, id); return companyDocs.forTask(actor, id); },
+    async downloadDocument(actor, id, docId) {
+      await access(actor, id);
+      if (!(await companyDocs.forTask(actor, id)).some((d) => d.id === docId)) throw notFound("document not found");
+      return companyDocs.download(actor, docId);
+    },
+    /** The person the task is assigned to (or whoever assigns tasks) uploads a document for it. */
+    async uploadDocument(actor, id, { name, kind, expires, note, bytes }) {
+      const a = await access(actor, id); mustEdit(a);
+      return companyDocs.upload(actor, { name, kind, expires, note, bytes, task: id });
+    },
     async addRequirements(actor, id, body) { const a = await access(actor, id); mustEdit(a); await bids.addRequirements(actor, a.task.tender, body); return this.detail(actor, id); },
     async readRequirements(actor, id, body) { const a = await access(actor, id); mustEdit(a); return bids.readText(actor, a.task.tender, body); },
 

@@ -174,6 +174,7 @@ Three levels, from safest to most independent. Every automation sits at one of t
 - **Out of date warning:** if the library or the checklist changes after a check, the result is marked out of date.
 - **Limits:** 12 checks per person per hour, 40 per company per day; 40 uploads per person per hour; 150 documents per company.
 - **Who:** anyone who can see tenders can look; staff who may change tenders can upload, edit and delete. Running a check needs the same rights as the bid check. Each company's library is private to it, and is deleted with the company.
+- **Documents for a task:** open a company task (Company Tasks or Tenders → task) and use **Documents for this task**. The person the task is assigned to (or whoever assigns tasks) can upload; the file is saved in Company Documents too (marked "Uploaded for the task: ...") and is listed on the task for anyone who can see it. If the task is deleted the document stays in the library. Code: `migrations/031_company_document_tasks.sql`, `tenderWork.uploadDocument`.
 - Only the library's short descriptions go to the AI for a check, not the files themselves; a file is read once, when it is uploaded.
 
 ---

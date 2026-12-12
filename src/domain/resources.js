@@ -54,9 +54,21 @@ export function isRealDate(s) {
 // Pairs that must be in order when both are given.
 const ORDER = { projects: [["start", "end"]], tasks: [["start", "due"], ["baseline_start", "baseline_end"]] };
 
+/** Fields no one may set through the generic routes: ownership, identity, rights and system columns. Sending one is refused, not ignored. */
+const PROTECTED = new Set(["id", "created", "updated", "created_by", "organization_id", "organization", "org", "org_id", "owner", "owner_id", "user_id", "role", "roles", "permissions", "is_admin", "admin", "approved", "approved_by", "approved_at",
+  "password", "password_hash", "token_version", "tenant", "tenant_id", "status_changed_at", "deleted", "deleted_at"]);
+/** Allowed values for the columns that are a fixed list (the database enforces most of them too). */
+const ENUMS = { projects: { status: ["planning", "active", "on hold", "complete"], workweek: ["mon-sat", "mon-fri", "all"] }, tasks: { status: ["todo", "doing", "done"], priority: ["low", "medium", "high"] },
+  issues: { status: ["open", "in review", "closed"] }, tenders: { status: ["saved", "interested", "bidding", "submitted", "won", "lost", "dismissed"] } };
+
 /** Turn a request body into column values: only known columns, "" becomes null, every value checked for type, size, range and sense. */
 export function clean(resource, body, { partial = false } = {}) {
   const spec = RESOURCES[resource].cols, out = {};
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ValidationError("send the record as a JSON object");
+  for (const key of Object.keys(body)) {
+    if (key in spec) continue;
+    throw new ValidationError(PROTECTED.has(key) ? `${nice(key)} cannot be set here` : `unexpected field: ${String(key).slice(0, 40)}`);
+  }
   for (const [col, def] of Object.entries(spec)) {
     if (!(col in body)) continue;
     const type = def.replace("!", "");
@@ -73,6 +85,8 @@ export function clean(resource, body, { partial = false } = {}) {
         if (typeof v !== "string" && typeof v !== "number") throw new ValidationError(`${nice(col)} must be text`);
         v = String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();          // control characters have no place in a record
         const max = type === "text" && LONG.has(col) ? LONG_MAX : SHORT_MAX;
+        const allowed = ENUMS[resource]?.[col];
+        if (allowed && !allowed.includes(v)) throw new ValidationError(`${nice(col)} must be one of: ${allowed.join(", ")}`);
         if (type === "url" ? v.length > 2000 : v.length > max) throw new ValidationError(`${nice(col)} is too long (at most ${type === "url" ? 2000 : max} characters)`);
         if (type === "url" && !/^https:\/\/[^\s<>"']+$/i.test(v)) throw new ValidationError(`${nice(col)} must be a web address starting with https://`);
         if (type === "date" && !isRealDate(v)) throw new ValidationError(`${nice(col)} must be a real date (YYYY-MM-DD)`);

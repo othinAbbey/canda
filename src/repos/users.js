@@ -13,6 +13,8 @@ export const usersRepo = (db) => ({
   /** Changing the password bumps token_version, which invalidates every token issued before. */
   setPassword: (id, hash) => one(db, "UPDATE users SET password_hash = $1, token_version = token_version + 1 WHERE id = $2 RETURNING *", [hash, id]),
   setRole: (id, role) => one(db, "UPDATE users SET role = $1 WHERE id = $2 RETURNING *", [role, id]),
+  /** Signs the person out on every device: every token issued so far stops working. */
+  revokeSessions: (id) => one(db, "UPDATE users SET token_version = token_version + 1 WHERE id = $1 RETURNING *", [id]),
   setStatus: (id, status) => one(db, "UPDATE users SET status = $1, token_version = token_version + 1 WHERE id = $2 RETURNING *", [status, id]),
   remove: (id) => one(db, "DELETE FROM users WHERE id = $1 RETURNING *", [id]),
 

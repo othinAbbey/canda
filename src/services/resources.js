@@ -10,7 +10,7 @@ export function createResources({ repo, audit, hooks = {}, after = {} }) {
   const must = async (table, id, organizationId) => { const r = await repo.get(table, id, organizationId); if (!r) throw notFound(); return r; };
 
   return {
-    list: (table, { project, organizationId } = {}) => repo.list(table, { project, organizationId }),
+    list: (table, { project, organizationId, limit, offset } = {}) => repo.list(table, { project, organizationId, limit, offset }),
     get: must,
     async create(actor, table, body) {
       const values = clean(table, body);

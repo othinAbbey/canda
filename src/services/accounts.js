@@ -115,6 +115,13 @@ export function createAccounts({ db, users, roles, audit, config, secret, limite
   return {
     pub,
 
+    /** Signs this person out everywhere (every device and browser): all tokens issued so far stop working. */
+    async logoutAll(actor) {
+      await users.revokeSessions(actor.id);
+      await audit.log(actor, { action: "logout", entity: "users", id: actor.id, summary: "signed out of every device" }).catch(() => {});
+      return { signedOut: true };
+    },
+
     /** Turns a session token into the signed-in user, or throws 401. */
     async authenticate(header) {
       const m = /^Bearer (.+)$/.exec(header || "");

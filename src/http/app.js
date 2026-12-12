@@ -31,10 +31,11 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
     return { "Access-Control-Allow-Origin": origins.includes("*") ? "*" : o, Vary: "Origin", "Access-Control-Allow-Headers": "authorization, content-type",
       "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS", "Access-Control-Expose-Headers": "Content-Disposition" };
   };
-  const base = { "x-content-type-options": "nosniff", "cache-control": "no-store", "content-security-policy": "default-src 'none'; frame-ancestors 'none'", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin" };
+  const base = { "x-content-type-options": "nosniff", "cache-control": "no-store", "content-security-policy": "default-src 'none'; frame-ancestors 'none'", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "strict-transport-security": "max-age=31536000; includeSubDomains" };
   const json = (req, res, status, body, extra = {}) => { res.writeHead(status, { "content-type": "application/json", ...base, ...cors(req), ...extra }); res.end(JSON.stringify(body)); };
 
   const server = http.createServer(async (req, res) => {
+    const who = { user: null };                                   // for the security log if the request is refused
     try {
       if (req.method === "OPTIONS") { res.writeHead(204, cors(req)); return res.end(); }
       const url = new URL(req.url, "http://x");
@@ -44,6 +45,7 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
       let user = null;
       if (!route.opts.public) {
         user = await svc.accounts.authenticate(req.headers.authorization);
+        who.user = user;
         if (route.opts.perm && !can(user, route.opts.perm)) throw new HttpError(403, "you do not have permission for that");
         // Everyone must have accepted the CURRENT Terms and Privacy Policy (and confirmed being 18+) to use the service, on every way in: the website, the phone app, the API.
         if (!route.opts.allowUnaccepted && needsAcceptance(user, config.legal)) throw new HttpError(403, "please accept the updated Terms of Service and Privacy Policy to continue");
@@ -62,6 +64,11 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
       json(req, res, out?.__status || 200, out?.__status ? out.body : out ?? {});
     } catch (e) {
       if (res.headersSent) return res.destroy();
+      if (e instanceof HttpError && (e.status === 401 || e.status === 403)) {
+        // A record of refused requests: who, where, from which address. Never the token, password or the query string (they can hold secrets).
+        const p = String(req.url || "").split("?")[0].replace(/[^ -~]/g, "?").slice(0, 120);
+        console.warn(`[security] ${e.status} ${req.method} ${p} user=${who.user?.email ?? "anonymous"} org=${who.user?.organization_id ?? "-"} ip=${clientIp(req)}`);
+      }
       if (e instanceof HttpError) return json(req, res, e.status, { error: e.message }, e.retryAfter ? { "retry-after": String(e.retryAfter) } : {});
       if (e instanceof DbError) return json(req, res, 400, { error: DB_MESSAGE[e.kind] || "invalid data" });
       console.error(e);
@@ -71,5 +78,5 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
   // Behind a proxy (Render) the default 5s keep-alive closes connections the proxy is still reusing, which shows up as random dropped requests from a device.
   server.keepAliveTimeout = 120_000;
   server.headersTimeout = 125_000;
-  return { server, services: svc, close: () => new Promise((r) => { svc.social?.stop(); svc.reminders?.stop(); svc.maintenance?.stop(); server.closeAllConnections?.(); server.close(() => r()); }) };
+  return { server, router, services: svc, close: () => new Promise((r) => { svc.social?.stop(); svc.reminders?.stop(); svc.maintenance?.stop(); server.closeAllConnections?.(); server.close(() => r()); }) };
 }

@@ -7,6 +7,7 @@ export default function accountRoutes(r, { accounts, billing, organizations, pri
   // sign-up and sign-in -- every sign-up creates a brand-new company workspace (see accounts.register)
   r.post("/api/auth/register", { public: true }, async (c) => created(await accounts.register(await c.json(), c.ip)));
   r.post("/api/auth/login", { public: true }, async (c) => accounts.login(await c.json(), c.ip));
+  r.post("/api/auth/logout-all", { allowUnaccepted: true }, (c) => accounts.logoutAll(c.user));
   r.post("/api/auth/reset", { public: true }, async (c) => accounts.resetWithCode(await c.json(), c.ip));
 
   // the signed-in user

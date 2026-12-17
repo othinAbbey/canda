@@ -142,3 +142,16 @@ DR Congo = ZAI...; the Africa feed when no country is chosen), plus `all`, which
 `GET /api/tenders/search?source=all&country=Uganda&q=construction` answers `{items[], total, has_more, failed[]}`; a source that is
 down is listed in `failed` instead of failing the search. Feeds are kept 10 minutes. `AFDB_FEED=false` / `UNDP_FEED=false` switch
 a feed off. UNGM is not searched: its terms forbid reusing its notices without written permission.
+
+## Tenders listed for every company (Buildsuite360 team only)
+
+The tender **pipeline** is private to one company. To make a tender you add by hand visible to everyone, the team lists it here; it then appears in every company's
+tender search as the source **Buildsuite360 listings** (`source=buildsuite360`), newest first, until its deadline passes (no deadline: 60 days). Not cached, so it shows at once.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | /api/tenders/listed | `{title, buyer?, country?, type?, method?, reference?, description?, published?, deadline?, url?}`; the link must be https |
+| GET | /api/tenders/listed | everything the team has listed, including closed |
+| DELETE | /api/tenders/listed/:id | take it off everyone's list |
+
+Team = verified email in `BUILDSUITE_TEAM_EMAILS`; anyone else gets 403. To fill it from a photo, send the picture to `POST /api/social/read-notice` and post the checked fields here.

@@ -95,7 +95,7 @@ describe("All sources search", () => {
 
   it("merges every source newest first, reports a failing one, and marks what is already in this company's pipeline", async () => {
     const src = (await t.call("GET", "/api/tenders/sources", null, a)).body.map((s) => s.id);
-    assert.deepEqual(src, ["all", "worldbank", "afdb", "undp"]);
+    assert.deepEqual(src, ["all", "worldbank", "afdb", "undp", "buildsuite360"]);
     await t.call("POST", "/api/tenders", { title: "afdb A2", source: "afdb", external_id: "A2" }, a);
     const r = (await t.call("GET", "/api/tenders/search?country=Uganda", null, a)).body;
     assert.deepEqual(r.items.map((x) => x.external_id), ["A1", "W1", "A2"]);

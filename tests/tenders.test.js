@@ -51,7 +51,7 @@ describe("tender search and pipeline over HTTP", () => {
   it("only staff can search; sources are listed", async () => {
     assert.equal((await t.call("GET", "/api/tenders/search?country=Uganda", null, user)).status, 403);
     assert.equal((await t.call("GET", "/api/tenders/search")).status, 401);
-    assert.equal((await t.call("GET", "/api/tenders/sources", null, manager)).body[0].id, "worldbank");
+    assert.equal((await t.call("GET", "/api/tenders/sources", null, manager)).body.map((s) => s.id).includes("worldbank"), true);
   });
   it("returns live results, and caches identical searches", async () => {
     const r = await t.call("GET", "/api/tenders/search?q=water&country=Uganda", null, manager);

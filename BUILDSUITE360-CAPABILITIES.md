@@ -32,7 +32,7 @@ Buildsuite360 is a construction management, tendering and marketplace platform b
 
 | Capability | What it does |
 |---|---|
-| **Tender search** | Searches World Bank, African Development Bank and UNDP notices live, plus Uganda eGP entries added by hand. Filter by country, keyword and source. Results are merged newest first. |
+| **Tender search** | Searches World Bank, African Development Bank, UNDP and Uganda eGP notices live, plus **Buildsuite360 listings**: tenders the team adds by hand or from a photo of a newspaper notice, visible to every company. Filter by country, keyword and source. Results are merged newest first. |
 | **Tender pipeline** | Track every tender through *saved, interested, bidding, submitted, won, lost, dismissed*. Each carries a value and currency (UGX, USD, EUR, KES, TZS). Totals are shown per currency and are never converted or mixed. |
 | **Saved searches** | Shared with the team. |
 | **AI bid reading** | Reads a tender notice and its documents. Fills in the requirements checklist, deadline, bid security, site visit and fee. Items it adds are marked "found by the AI" and can be removed. |

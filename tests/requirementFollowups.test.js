@@ -142,8 +142,8 @@ describe("the bot follows up on bid requirements", () => {
   });
 
   it("the bid-deadline reminders say which requirements are still not ready", async () => {
-    const NOW = Date.parse("2026-12-10T06:00:00Z");                                           // 09:00 Kampala
-    const tender = (await t.call("POST", "/api/tenders", { title: "Soroti Hospital", deadline: "2026-12-13", status: "bidding" }, boss)).body;
+    const NOW = Date.parse(`${ahead(0)}T06:00:00Z`);                                         // 09:00 Kampala
+    const tender = (await t.call("POST", "/api/tenders", { title: "Soroti Hospital", deadline: ahead(3), status: "bidding" }, boss)).body;
     for (const text of ["Bank statement", "Tax clearance", "Insurance cover"]) await t.call("POST", `/api/tenders/${tender.id}/requirements`, { text }, boss);
     const reqs = (await t.call("GET", `/api/tenders/${tender.id}/bid`, null, boss)).body.checklist;
     await t.call("PATCH", `/api/tender_requirements/${reqs.find((r) => r.text === "Insurance cover").id}`, { status: "done" }, boss);

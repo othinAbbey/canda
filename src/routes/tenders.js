@@ -6,6 +6,10 @@ export default function tenderRoutes(r, { tenders, tenderWork, bids, bidCheck })
   const read = { perm: "tenders:read" }, assign = { perm: "tenders:assign" };
   r.get("/api/tenders/sources", read, () => tenders.sources());
   r.get("/api/tenders/search", read, (c) => tenders.search(c.user, c.query));
+  // Tenders the Buildsuite360 team lists for every company (the service checks the team). Before the generic /api/tenders/:id routes.
+  r.get("/api/tenders/listed", {}, (c) => tenders.listed(c.user));
+  r.post("/api/tenders/listed", {}, async (c) => created(await tenders.list(c.user, await c.json())));
+  r.delete("/api/tenders/listed/:id", {}, (c) => tenders.unlist(c.user, c.params.id));
   r.get("/api/tenders/summary", read, (c) => tenderWork.summary(c.user));
   r.get("/api/team", read, (c) => tenderWork.team(c.user, c.query));
 

@@ -71,7 +71,7 @@ export function createServices({ db, config, secret, boqClient = createBoqClient
     forms: createForms({ db, audit }),
     files: createFiles({ files: filesRepo(db), resources, audit, config }),
     boq: createBoq({ boq: boqRepo(db), client: boqClient, billing, audit, config }),
-    tenders: createTenders({ db, providers: tenderProviders ?? defaultTenderProviders(config) }),
+    tenders: createTenders({ db, providers: tenderProviders ?? defaultTenderProviders(config), audit, config }),
     tenderWork: createTenderWork({ db, roles, audit, bids, companyDocs }),
     market: createMarket({ db, audit, notify: notifications }),
     contact: createContact({ messages: messagesRepo(db), organizations, audit, limiter }),

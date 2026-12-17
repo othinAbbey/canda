@@ -57,6 +57,6 @@ describe("rights enforced over HTTP", () => {
   it("nobody anonymous gets in, and unknown paths and methods are handled", async () => {
     assert.equal((await t.call("GET", "/api/sourcing")).status, 401);
     assert.equal((await t.call("GET", "/api/nothing", null, tok.admin)).status, 404);
-    assert.equal((await t.call("PUT", "/api/projects", {}, tok.admin)).status, 405);
+    assert.equal((await t.call("PUT", "/api/projects", {}, tok.admin)).status, 404);
   });
 });

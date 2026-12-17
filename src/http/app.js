@@ -31,16 +31,16 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
     return { "Access-Control-Allow-Origin": origins.includes("*") ? "*" : o, Vary: "Origin", "Access-Control-Allow-Headers": "authorization, content-type",
       "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS", "Access-Control-Expose-Headers": "Content-Disposition" };
   };
-  const base = { "x-content-type-options": "nosniff", "cache-control": "no-store", "content-security-policy": "default-src 'none'; frame-ancestors 'none'", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "strict-transport-security": "max-age=31536000; includeSubDomains" };
+  const base = { "x-content-type-options": "nosniff", "cache-control": "private, no-store", vary: "Origin", "x-frame-options": "DENY", "content-security-policy": "default-src 'none'; frame-ancestors 'none'", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "strict-transport-security": "max-age=31536000; includeSubDomains" };
   const json = (req, res, status, body, extra = {}) => { res.writeHead(status, { "content-type": "application/json", ...base, ...cors(req), ...extra }); res.end(JSON.stringify(body)); };
 
   const server = http.createServer(async (req, res) => {
     const who = { user: null };                                   // for the security log if the request is refused
     try {
-      if (req.method === "OPTIONS") { res.writeHead(204, cors(req)); return res.end(); }
+      if (req.method === "OPTIONS") { res.writeHead(204, { ...base, ...cors(req), "access-control-max-age": "600" }); return res.end(); }   // browsers may remember the answer for 10 minutes
       const url = new URL(req.url, "http://x");
       const { route, params, pathMatched } = router.match(req.method, url.pathname);
-      if (!route) throw new HttpError(pathMatched ? 405 : 404, pathMatched ? "method not allowed" : "not found");
+      if (!route) throw new HttpError(404, "not found");                      // one answer for everything that is not a route: it does not reveal which paths exist
 
       let user = null;
       if (!route.opts.public) {

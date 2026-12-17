@@ -94,3 +94,50 @@ describe("data validation on records", () => {
     assert.equal(clean("suppliers", { name: "S", phone: "+256 700 123456" }).phone, "+256 700 123456");
   });
 });
+
+describe("what the API tells the outside world", () => {
+  let t, boss;
+  before(async () => { t = await startTestApp({}); boss = await t.account("boss@acme.test"); });
+  after(() => t.close());
+
+  it("private data is never stored by shared caches or kept by the browser", async () => {
+    for (const [path, token] of [["/api/me", boss], ["/api/projects", boss], ["/api/health", undefined]]) {
+      const r = await t.call("GET", path, null, token);
+      assert.equal(r.headers.get("cache-control"), "private, no-store", path);
+      assert.equal(r.headers.get("vary"), "Origin", path);
+    }
+  });
+  it("names no server software, framework or version, and no tracing or powered-by headers", async () => {
+    const r = await t.call("GET", "/api/health");
+    for (const h of ["server", "x-powered-by", "x-aspnet-version", "x-runtime", "via", "etag", "last-modified"]) assert.equal(r.headers.get(h), null, h);
+    assert.equal(r.headers.get("x-frame-options"), "DENY");
+  });
+  it("answers an unknown path, a wrong method and a probe the same way: not found, with nothing to learn from it", async () => {
+    const a = await t.call("GET", "/api/definitely-not-here");
+    const b = await t.call("PUT", "/api/projects", {});                                      // the path exists, the method does not
+    const c = await t.call("TRACE", "/api/projects").catch(() => ({ status: 0 }));
+    assert.equal(a.status, 404); assert.equal(b.status, 404);
+    assert.deepEqual(a.body, { error: "not found" }); assert.deepEqual(b.body, a.body);
+    assert.equal(b.headers.get("allow"), null);
+    assert.ok([404, 0, 501].includes(c.status));
+  });
+  it("only trusted origins get CORS permission, and the preflight answer can be remembered briefly", async () => {
+    const pre = (origin) => fetch(`${t.base}/api/me`, { method: "OPTIONS", headers: { origin, "access-control-request-method": "GET" } });
+    const ok = await pre("http://localhost:3000");
+    assert.equal(ok.headers.get("access-control-allow-origin"), "http://localhost:3000");
+    assert.equal(ok.headers.get("access-control-max-age"), "600");
+    assert.equal(ok.headers.get("access-control-allow-credentials"), null);                 // no cookies are ever sent cross-site
+    for (const bad of ["https://evil.example", "null", "http://localhost:3000.evil.example", "http://localhost:3001"]) {
+      const r = await pre(bad); assert.equal(r.headers.get("access-control-allow-origin"), null, bad);
+    }
+    assert.equal(ok.headers.get("access-control-allow-origin") === "*", false);
+  });
+  it("errors never carry stack traces, file paths or database words", async () => {
+    for (const [m, p, b] of [["POST", "/api/auth/login", "{bad"], ["GET", "/api/projects/%E0%A4%A", undefined], ["POST", "/api/auth/login", '{"email":{"$ne":1},"password":[1]}']]) {
+      const r = await fetch(`${t.base}${p}`, { method: m, headers: { "content-type": "application/json" }, body: b });
+      const text = await r.text();
+      assert.equal(/\.js:\d+|node_modules|at \w+ \(|SQLITE|postgres|stack|\/var\/|[A-Z]:[\\/]/i.test(text), false, text.slice(0, 120));
+      assert.ok(r.status < 500, `${p} -> ${r.status}`);
+    }
+  });
+});

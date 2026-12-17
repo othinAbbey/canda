@@ -20,7 +20,10 @@ export class Router {
       const m = r.re.exec(path);
       if (!m) continue;
       pathMatched = true;
-      if (r.method === method) return { route: r, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
+      if (r.method === method) {
+        try { return { route: r, params: Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) }; }
+        catch { return { pathMatched: false }; }                       // a badly escaped address (%E0%A4%A) is simply not a route
+      }
     }
     return { pathMatched };
   }

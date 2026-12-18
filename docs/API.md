@@ -155,3 +155,35 @@ tender search as the source **Buildsuite360 listings** (`source=buildsuite360`),
 | DELETE | /api/tenders/listed/:id | take it off everyone's list |
 
 Team = verified email in `BUILDSUITE_TEAM_EMAILS`; anyone else gets 403. To fill it from a photo, send the picture to `POST /api/social/read-notice` and post the checked fields here.
+
+## Getting the bid documents by email
+
+Per tender (`tenders:read` to look; `tenders:write` or a task on the tender to act). What the AI read from the notice (free or bought, the web address, the contact email) is in the tender's AI summary.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | /api/tenders/:id/doc-request | `{access, access_label, paid, fee, how_to_obtain, contact_email, documents_url, deadline, bid_security, site_visit, request, cc_default, cc_options, email_on}` |
+| POST | /api/tenders/:id/doc-request/draft | `{paid?}` returns `{to, cc, subject, body, paid, by: "ai"\|"template"}`. Sends nothing |
+| POST | /api/tenders/:id/doc-request/send | `{to, cc[], subject, body, paid}`. Sent from the system address with `Reply-To` = the sender. `cc` may only be active staff of the same company. At most 5 per tender per day (429) |
+| POST | /api/tenders/:id/doc-request/proof?name= | the receipt as the body (PDF, JPG or PNG up to 8 MB; type checked by content). Bought documents only |
+| POST | /api/tenders/:id/doc-request/proof/send | `{message?}` emails the proof as an attachment to the same address, copying the same people. 400 without a proof, 409 if already sent |
+| GET | /api/tenders/:id/doc-request/proof | download the stored proof |
+
+Status of a request: `sent` (free), `awaiting_proof` (bought), `proof_ready`, `proof_sent`.
+
+`POST /api/tenders/listed/:id/notice?name=` (team only): keep the photo, screenshot or PDF a listed tender was taken from (JPG, PNG, WebP or PDF, up to 8 MB, checked by content). The AI reads it for every company that adds the tender to its pipeline.
+A tender's own bid documents (`POST /api/tenders/:id/documents`) may also be a photo of the notice (JPG, PNG, WebP up to 5 MB).
+
+## What it costs to bid
+
+Per tender; amounts are never converted between currencies, each is totalled on its own. Anyone in the company who can see the tender can read; staff who work on it (or are assigned a task on it) change.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | /api/tenders/:id/bid-costs | `{items[], by_currency: {UGX: {total, refundable, non_recoverable, paid, to_pay}}, unpriced[], kinds, currencies, can_edit}` |
+| POST | /api/tenders/:id/bid-costs/suggest | adds the lines the notice implies (document fee, bid security, bank guarantee fee, site visit) that are not there yet; a line with no known price has no amount. A percentage security is worked out from the tender's `value` |
+| POST | /api/tenders/:id/bid-costs | `{kind, label, amount?, currency, refundable?, note?}` kind: document_fee, bid_security, guarantee_fee, site_visit, printing, courier, notary, travel, other |
+| PATCH | /api/bid_costs/:id | any of the above, and `status: estimated\|paid` |
+| DELETE | /api/bid_costs/:id | |
+
+A cash `bid_security` counts as money that comes back if the bid is not won; everything else is spent for good.

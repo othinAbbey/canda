@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { can } from "../auth/permissions.js";
 import { categorize, readRequirements } from "../domain/requirements.js";
+import { readAccess } from "../domain/docRequest.js";
+import { sniffNotice } from "../domain/noticeFile.js";
 import { HttpError, ValidationError, notFound } from "../errors.js";
 import { bidsRepo } from "../repos/bids.js";
 import { docxText, documentLinks, htmlToText } from "../tenders/docText.js";
@@ -10,7 +12,7 @@ import { FetchError, fetchPublic } from "../tenders/safeFetch.js";
 import { AiError, CATEGORIES } from "./aiClient.js";
 
 const INTERESTED = ["interested", "bidding"];               // showing interest starts the AI reading
-const DOC_TYPES = { pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", txt: "text/plain" };
+const DOC_TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", txt: "text/plain" };
 const MAX_PDF_TOTAL = 20 * 1048576;                         // what goes to the AI in one request (it allows 32 MB, base64 adds a third)
 const MAX_TEXT = 150000;                                    // characters of web page / Word text per document
 const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -63,7 +65,12 @@ export function createBids({ db, audit, ai, fetcher = fetchPublic, delayMs = 300
   async function gather(tender) {
     const sources = [], skipped = []; let pdfBytes = 0;
     const addPdf = (name, data) => { if (pdfBytes + data.length > MAX_PDF_TOTAL) { skipped.push({ name, reason: "too large to send with the others" }); return; } pdfBytes += data.length; sources.push({ kind: "pdf", name, data }); };
+    const addImage = (name, data, mime) => {
+      if (pdfBytes + data.length > MAX_PDF_TOTAL) { skipped.push({ name, reason: "too large to send with the others" }); return; }
+      pdfBytes += data.length; sources.push({ kind: "image", name, data, mime });
+    };
     const addFile = (name, body, type) => {
+      const pic = sniffNotice(body); if (pic?.image) return addImage(name, body, pic.mime);
       if (type === "pdf" || body.subarray(0, 5).toString() === "%PDF-") return addPdf(name, body);
       if (type === "docx") { try { sources.push({ kind: "text", name, text: docxText(body).slice(0, MAX_TEXT) }); } catch { skipped.push({ name, reason: "could not read the Word file" }); } return; }
       sources.push({ kind: "text", name, text: body.toString("utf8").slice(0, MAX_TEXT) });
@@ -87,6 +94,14 @@ export function createBids({ db, audit, ai, fetcher = fetchPublic, delayMs = 300
         }
       } catch (e) { skipped.push({ name: "Tender notice", reason: e instanceof FetchError ? e.message : "could not be opened" }); }
     }
+    // What Buildsuite360 itself holds about the notice: the details typed in or read from a photo, and the photo or PDF a listed tender came from.
+    const held = [["Title", tender.title], ["Buyer", tender.buyer], ["Country", tender.country], ["Type", tender.type], ["Method", tender.method], ["Closes", tender.deadline && String(tender.deadline).slice(0, 10)], ["Notes", tender.notes], ["Details", tender.description]]
+      .filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`);
+    if (String(tender.description || "").length + String(tender.notes || "").length >= 30) sources.push({ kind: "text", name: "Notice details held in Buildsuite360", text: held.join("\n").slice(0, 20000) });
+    if (tender.source === "buildsuite360" && tender.external_id) {
+      const n = (await db.query("SELECT notice_name, notice_mime, notice_data FROM listed_tenders WHERE id = $1", [tender.external_id]))[0];
+      if (n?.notice_data) { const bytes = Buffer.from(n.notice_data); if (n.notice_mime === "application/pdf") addPdf(n.notice_name || "Tender notice", bytes); else addImage(n.notice_name || "Tender notice (photo)", bytes, n.notice_mime); }
+    }
     for (const d of await repo.documentData(tender.id)) addFile(d.name, Buffer.from(d.data), path.extname(d.name).slice(1).toLowerCase());
     return { sources, skipped };
   }
@@ -106,14 +121,15 @@ export function createBids({ db, audit, ai, fetcher = fetchPublic, delayMs = 300
       if (ai?.configured) { found = await ai.readBid({ tender, sources }); reader = "ai"; }
       else {                                                    // no AI key: the built-in reader does what it can with the text
         const text = sources.filter((s) => s.kind === "text").map((s) => s.text).join("\n");
-        found = { summary: null, documents_available: sources.some((s) => s.kind === "pdf") ? false : text.length > 2000, requirements: readRequirements(text) };
+        found = { summary: null, documents_available: sources.some((s) => s.kind === "pdf" || s.kind === "image") ? false : text.length > 2000, requirements: readRequirements(text), ...readAccess(text) };
         reader = "built-in";
       }
       const added = await addItems(tender.id, found.requirements, reader === "ai" ? "assistant" : "reader", null);
-      const needs = !found.documents_available;
+      const needs = !found.documents_available, none = !found.requirements.length;
       await repo.setAi(tender.id, {
-        ai_status: needs ? "needs_documents" : "done", ai_read_at: new Date().toISOString(),
-        ai_error: needs ? "The full bid documents were not found. If they must be bought or collected, upload them here once you have them, and they will be read." : null,
+        ai_status: needs || none ? "needs_documents" : "done", ai_read_at: new Date().toISOString(),
+        ai_error: none ? `No requirements could be found in what was read (${sources.map((s) => s.name).join(", ")}). If the notice is a picture, add it under Bid documents (a photo or screenshot works) or add the full bid documents, then Read again.`
+          : needs ? "The full bid documents were not found. If they must be bought or collected, upload them here once you have them, and they will be read." : null,
         ai_summary: JSON.stringify({ ...found, requirements: undefined, found: found.requirements.length, added, reader, model: reader === "ai" ? ai.model : null,
           sources: sources.map((s) => s.name), skipped }),
       });
@@ -145,6 +161,9 @@ export function createBids({ db, audit, ai, fetcher = fetchPublic, delayMs = 300
       const { ai_summary, data, ...tender } = a.tender;   // eslint-disable-line no-unused-vars
       return { tender, can_edit: a.edit, ai: aiState(a.tender), checklist, documents, categories: CATEGORIES };
     },
+    /** The tender, for anyone in its company (404 otherwise). */
+    async tenderFor(actor, tenderId) { return (await access(actor, tenderId)).tender; },
+    isAssignee: (tenderId, userId) => repo.isAssignee(tenderId, userId),
     checklist: (tenderId) => repo.requirements(tenderId),
     countsFor: (tenderIds) => repo.countsFor(tenderIds),
 
@@ -212,7 +231,12 @@ export function createBids({ db, audit, ai, fetcher = fetchPublic, delayMs = 300
       const a = await access(actor, tenderId); mustEdit(a);
       const clean = path.basename(String(name || "document").replace(/\\/g, "/")).replace(/[\x00-\x1f]/g, "").slice(0, 150) || "document";
       const ext = path.extname(clean).slice(1).toLowerCase();
-      if (!DOC_TYPES[ext]) throw new ValidationError("upload the bid documents as PDF, Word (.docx) or text (.txt) files");
+      if (!DOC_TYPES[ext]) throw new ValidationError("upload the bid documents as PDF, Word (.docx) or text (.txt) files, or the notice as a photo (JPG, PNG, WebP)");
+      if (DOC_TYPES[ext].startsWith("image/")) {
+        if (purpose === "draft") throw new ValidationError("a draft bid must be a PDF or Word file");
+        if (sniffNotice(bytes)?.mime !== DOC_TYPES[ext] && !(ext === "jpeg" && sniffNotice(bytes)?.mime === "image/jpeg")) throw new ValidationError("that file is not a real photo or screenshot of that type");
+        if (bytes.length > 5 * 1048576) throw new ValidationError("the picture is larger than 5 MB: crop it or save it smaller");
+      }
       if (!bytes.length) throw new ValidationError("the file is empty");
       if (ext === "pdf" && bytes.subarray(0, 5).toString() !== "%PDF-") throw new ValidationError("that file is not a real PDF");
       if (ext === "docx" && bytes.subarray(0, 2).toString() !== "PK") throw new ValidationError("that file is not a real Word (.docx) document");

@@ -118,6 +118,18 @@ describe("daily social posts for the Buildsuite360 team", () => {
     assert.equal((await t.call("POST", "/api/social/read-notice", null, team, png)).status, 503);
   });
 
+  it("reads pasted email text (a tender mailing list) the same way, for the team only", async () => {
+    ai.configured = true;
+    ai.answer = { notices: [{ notice_type: "Tender", title: "Supply of cement", buyer: "UNABSEC member company", closes_date: "2027-01-20" }], caption: "Check the official notice." };
+    const text = "Dear members, new tender: Supply of cement. Closes 20 January 2027. Bidders must be registered with URSB.";
+    const r = await t.call("POST", "/api/social/read-notice-text", { text }, team);
+    assert.equal(r.status, 200); assert.equal(r.body.notices[0].title, "Supply of cement"); assert.equal(r.body.notices[0].closes_date, "2027-01-20");
+    assert.equal((await t.call("POST", "/api/social/read-notice-text", { text }, other)).status, 403);
+    assert.equal((await t.call("POST", "/api/social/read-notice-text", { text: "hi" }, team)).status, 400);
+    ai.configured = false;
+    assert.equal((await t.call("POST", "/api/social/read-notice-text", { text }, team)).status, 503);
+  });
+
   it("the next day leaves out what was already posted this week", async () => {
     ai.configured = false;
     const next = (await t.call("POST", "/api/social/posts/generate", { day: day(1) }, team)).body;

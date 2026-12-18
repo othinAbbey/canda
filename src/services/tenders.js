@@ -1,6 +1,7 @@
 import { HttpError, ValidationError, notFound } from "../errors.js";
 import { isTeam } from "../auth/team.js";
 import { isRealDate } from "../domain/resources.js";
+import { NOTICE_MAX, sniffNotice } from "../domain/noticeFile.js";
 import { newId, now } from "../ids.js";
 import { createListingsProvider, LISTINGS_ID } from "../tenders/listings.js";
 import { createWorldBankProvider } from "../tenders/worldbank.js";
@@ -74,8 +75,19 @@ export function createTenders({ db, providers: external = defaultTenderProviders
       await audit?.log(actor, { action: "create", entity: "listed_tenders", id: row.id, summary: `listed a tender for everyone: ${v.title.slice(0, 150)}` });
       return { ...row, source: LISTINGS_ID, external_id: row.id };
     },
+    noticeMax: NOTICE_MAX,
+    /** Keep the photo or PDF a listing came from, so the whole notice can be read later (team only). */
+    async attachNotice(actor, id, { name, bytes }) {
+      team(actor);
+      const kind = sniffNotice(bytes); if (!kind) throw new ValidationError("attach the notice as a photo (JPG, PNG, WebP) or a PDF");
+      const clean = String(name || `notice.${kind.ext}`).replace(/\\/g, "/").split("/").pop().replace(/[\x00-\x1f"]/g, "").slice(0, 120) || `notice.${kind.ext}`;
+      const r = await db.query("UPDATE listed_tenders SET notice_name = $1, notice_mime = $2, notice_size = $3, notice_data = $4, updated = $5 WHERE id = $6 RETURNING id", [clean, kind.mime, bytes.length, bytes, now(), id]);
+      if (!r.length) throw notFound("listed tender not found");
+      await audit?.log(actor, { action: "upload", entity: "listed_tenders", id, summary: `attached the notice (${clean}) to a listed tender` });
+      return { ok: true, name: clean, size: bytes.length };
+    },
     /** The tenders the team has listed (team only), newest first, including closed ones. */
-    async listed(actor) { team(actor); return { items: await db.query("SELECT * FROM listed_tenders ORDER BY created DESC, id DESC LIMIT 500") }; },
+    async listed(actor) { team(actor); return { items: await db.query("SELECT id, created, title, buyer, country, type, reference, deadline, url, notice_name FROM listed_tenders ORDER BY created DESC, id DESC LIMIT 500") }; },
     async unlist(actor, id) {
       team(actor);
       const r = await db.query("DELETE FROM listed_tenders WHERE id = $1 RETURNING id, title", [id]);

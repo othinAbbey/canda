@@ -343,3 +343,20 @@ Natural next steps, in the order that would help most:
 - **Task due-date follow-ups** in the same style as requirement follow-ups.
 
 Keep a person in charge of: submitting a bid, committing a price, paying a supplier, awarding a subcontract, deleting records, and decisions about safety incidents.
+
+### 3.17 Getting the bid documents (request email and proof of payment)
+
+When a tender is added to the pipeline the AI reads its notice and now also records **how the documents are obtained** (free download, free by email, bought by email, bought at an office or portal, collect), the **web address** and the **contact email**, alongside closing date, bid security, site visit and fee.
+The Bid panel shows this under "Get the bid documents". Add to pipeline opens the panel; it does not send you to the source site.
+
+- **Free to download:** a link to the download page. Upload what you get under Bid documents and the checklist fills in.
+- **By email:** "Request bid documents" has the AI draft the email (a standard one when the AI is off). **Nothing is sent until the person reads it and presses Send.** It goes from the system address with the person as Reply-To, and the others working on the bid are copied (default: everyone with a task on the tender, and the general project managers; only people in the same company can be copied).
+- **Bought:** the request asks for payment details. After paying, upload the receipt (PDF, JPG or PNG); "Send the proof of payment" emails it as an attachment to the same address, copying the same people.
+- **Safety:** the AI never invents a bank account or address (the prompt forbids it and the address is checked), subjects are stripped of line breaks, at most 5 emails per tender per day, every send is in the audit trail. Trust level 1 (draft and wait).
+- **Needs:** `RESEND_API_KEY` (email) and `ANTHROPIC_API_KEY` (AI draft and reading). Tests: `tests/docRequests.test.js`.
+
+**What the bid reading looks at (3.2, updated).** Besides the notice web page and any documents it links to, the AI now always gets the details Buildsuite360 holds about the tender (title, buyer, type, deadline, description, notes), the photo or PDF a listed tender was taken from, and any photo or document uploaded under Bid documents. Photos are read as images. The AI is told to take every condition a short advert states for bidders even when the full bid documents were not given. When nothing can be found, the tender says so and why ("No requirements could be found in what was read (...)") and how to fix it, instead of staying silent.
+
+### 3.18 Cost of a bid
+
+The AI reading now also records the document fee and bid security as numbers (and a percentage when the security is "2% of the bid price"), the currency, and whether the site visit is mandatory. "Work out the costs from the notice" in the Bid panel turns those into cost lines; the code, not the AI, does the sums, per currency. A percentage security uses the tender's estimated value when there is one, and says so. Lines the notice requires but gives no price for (the bank's guarantee fee, the site visit) are added with no amount, and listed as "not priced yet" until someone enters a figure. Level 1: nothing is committed or paid by the system. Tests: `tests/bidCosts.test.js`.

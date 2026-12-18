@@ -15,7 +15,9 @@ export function createListingsProvider({ db, clock = () => new Date() }) {
     note: "Tenders and notices listed by the Buildsuite360 team, including ones taken from newspapers.",
     async search({ q = "", country = "", rows = 50, offset = 0 } = {}) {
       const day = clock().toISOString().slice(0, 10), old = new Date(clock().getTime() - 60 * 86400000).toISOString().slice(0, 10);
-      const found = await db.query("SELECT * FROM listed_tenders WHERE (deadline IS NOT NULL AND deadline >= $1) OR (deadline IS NULL AND COALESCE(published, substr(CAST(created AS TEXT), 1, 10)) >= $2)", [day, old]);
+      // Only the date column is compared in SQL (the same on PostgreSQL and the test database); the 60-day rule for notices with no deadline is applied here.
+      const found = (await db.query("SELECT * FROM listed_tenders WHERE deadline IS NULL OR deadline >= $1", [day]))
+        .filter((r) => r.deadline || String(r.published || r.created).slice(0, 10) >= old);
       const all = found.map((r) => ({
         source: LISTINGS_ID, external_id: r.id, title: r.title, buyer: r.buyer || null, country: r.country || null, type: r.type || null, method: r.method || null,
         published: r.published ? String(r.published).slice(0, 10) : String(r.created).slice(0, 10), deadline: r.deadline ? String(r.deadline).slice(0, 10) : null,

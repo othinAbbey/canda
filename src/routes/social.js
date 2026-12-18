@@ -14,4 +14,6 @@ export default function socialRoutes(r, { social }) {
   r.post("/api/social/voice", m, async (c) => social.voice(c.user, await c.json()));
   // a photo / screenshot / PDF of a notice, sent as the request body -> advert fields (nothing saved)
   r.post("/api/social/read-notice", m, async (c) => social.readNotice(c.user, await c.raw(social.noticeMaxBytes)));
+  // pasted text (a forwarded tender email, or text copied from a website) -> the same advert fields (nothing saved)
+  r.post("/api/social/read-notice-text", m, async (c) => social.readNoticeText(c.user, (await c.json())?.text));
 }

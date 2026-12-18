@@ -19,6 +19,8 @@ import { createContact } from "./contact.js";
 import { createFiles } from "./files.js";
 import { createForms } from "./forms.js";
 import { createMailer } from "./mailer.js";
+import { createDocRequests } from "./docRequests.js";
+import { createBidCosts } from "./bidCosts.js";
 import { createSms } from "./sms.js";
 import { createNotifications } from "./notifications.js";
 import { createOrganizations } from "./organizations.js";
@@ -77,6 +79,8 @@ export function createServices({ db, config, secret, boqClient = createBoqClient
     contact: createContact({ messages: messagesRepo(db), organizations, audit, limiter }),
   };
   svc.siteUpdates = createSiteUpdates({ db, resources, files: svc.files });
+  svc.bidCosts = createBidCosts({ db, bids, audit });
+  svc.docRequests = createDocRequests({ db, bids, users, mailer, ai, audit, config });
   svc.bidCheck = createBidCheck({ db, bids, ai, audit, config });
   svc.receipts = createReceipts({ ai, resources, audit, config });
   svc.privacy = createPrivacy({ db, users, accounts: svc.accounts, audit, mailer, config, limiter });

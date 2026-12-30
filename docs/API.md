@@ -187,3 +187,39 @@ Per tender; amounts are never converted between currencies, each is totalled on 
 | DELETE | /api/bid_costs/:id | |
 
 A cash `bid_security` counts as money that comes back if the bid is not won; everything else is spent for good.
+
+## TikTok drafts (Buildsuite360 team only)
+
+Sends a finished advert video to the team's TikTok **inbox as a draft**. A person opens the TikTok app, adds the caption and presses Post: nothing is ever posted by the server. Only sign-in emails in `BUILDSUITE_TEAM_EMAILS` (verified) can use any of it.
+
+| Method and path | What it does |
+|---|---|
+| `GET /api/social/tiktok` | `{ configured, connected, account: { name, connected, expired }, uploads: [...] }`. Never a token or key. |
+| `POST /api/social/tiktok/connect` | `{ url }`: TikTok's sign-in address. The `state` in it is signed, tied to the person, and good for 10 minutes. |
+| `GET /api/social/tiktok/callback` | Public. TikTok sends the browser here. Checks the state, swaps the code for tokens (server to TikTok), stores them **encrypted**, then redirects to `TIKTOK_RETURN_URL?tiktok=connected` or `=error`. The reason for an error is only in the server log. |
+| `POST /api/social/tiktok/disconnect` | Withdraws the sign-in at TikTok and deletes the stored tokens. |
+| `POST /api/social/tiktok/drafts?name=&post=` | Body = the video bytes (MP4, MOV or WebM, checked by content). `post` (optional) must be an approved or posted daily post. Returns the upload record. |
+| `GET /api/social/tiktok/drafts/:id` | Asks TikTok how it is getting on: `processing`, `in_inbox`, `published` or `failed`. |
+
+**Security.** The TikTok app secret and token key are server settings. Tokens are sealed with AES-256-GCM (key from `TIKTOK_TOKEN_KEY`) and never leave the server; a refresh happens on the server when the access token has under 5 minutes left. The only scopes asked for are `user.info.basic` and `video.upload`: the app cannot publish by itself. The upload address TikTok returns is used only if it is a public https address. TikTok's own error text is never passed on; people see a short message of ours. Limits: `TIKTOK_MAX_UPLOAD_MB` per video (80), `TIKTOK_DAILY_LIMIT` videos a day (20). Connect, disconnect and every send are in the audit trail. Tests: `tests/tiktok.test.js`.
+
+**Setting it up (once).**
+1. At developers.tiktok.com create an app. Add **Login Kit** and **Content Posting API**. Request the scopes `user.info.basic` and `video.upload`. Register the redirect address `https://api.buildsuite360.org/api/social/tiktok/callback`.
+2. TikTok reviews the app (days to about two weeks). Until it is approved only accounts you add as **target users** in the developer portal can connect.
+3. On Render set `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` and `TIKTOK_TOKEN_KEY` (32 or more random characters), run `npm run migrate` (migration `036_tiktok.sql`) and deploy.
+4. Open Adverts & Social Posts, press **Connect TikTok** and sign in with the TikTok account that should receive the drafts. Then **Send to TikTok (draft)** appears next to Download MP4.
+
+## Analytics (our own, on our server)
+
+Counts only: no names, contents or addresses, and nothing goes to an outside company. Reading is for the Buildsuite360 team only.
+
+| Method and path | What it does |
+|---|---|
+| `GET /api/analytics/usage?days=30` | Feature use (times used, companies), day by day, and growth (new companies and people). `days` is 1 to 90. |
+| `GET /api/analytics/errors` | Crashes, grouped, newest first. |
+| `DELETE /api/analytics/errors/:id` | Clear a crash once fixed. |
+| `POST /api/client-errors` | **Open**: a browser reports a crash (up to 8 KB, 30 reports per address per 10 minutes). The text is scrubbed of emails, tokens, numbers, host names and query strings, and the page is reduced to its shape (`/pm/projects/:id`). Known noise (extensions, network blips) is dropped. At most `ERROR_GROUPS_MAX` (300) kinds are kept. |
+
+A request counts as use only when a signed-in person made it and it succeeded; the events are the list in `src/domain/analytics.js` (a test checks each is a real route). Server crashes (unexpected 500s) are recorded under the route's pattern. Switch off with `USAGE_ANALYTICS=false` / `ERROR_REPORTS=false`. Counts older than `RETENTION_ANALYTICS_DAYS` (400) and crashes not seen for 90 days are removed daily. Migration `037_analytics.sql`; tests `tests/analytics.test.js`.
+
+**Outside tools** (Google Analytics, PostHog) live in the website, not here: see `lib/analytics.js` and `.env.local.example` there. They are off unless configured and run only after the visitor agrees in the cookie notice.

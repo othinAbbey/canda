@@ -65,7 +65,7 @@ export function loadConfig(env = process.env) {
       },
     },
     // How long some kinds of data are kept (days; 0 = keep). See docs/COMPLIANCE.md.
-    retention: { auditDays: num(env.RETENTION_AUDIT_DAYS, 1095), contactDays: num(env.RETENTION_CONTACT_DAYS, 365) },
+    retention: { auditDays: num(env.RETENTION_AUDIT_DAYS, 1095), contactDays: num(env.RETENTION_CONTACT_DAYS, 365), analyticsDays: num(env.RETENTION_ANALYTICS_DAYS, 400) },
     // A timer that removes accounts whose deletion period is over, and old data (daily). false = off.
     maintenance: { auto: bool(env.MAINTENANCE_AUTO, true) },
     // Sign-up verification codes (email and phone) expire after this many minutes.
@@ -86,6 +86,20 @@ export function loadConfig(env = process.env) {
       auto: bool(env.SOCIAL_AUTO, true),            // make a draft each morning
       hour: num(env.SOCIAL_HOUR, 6),                 // from this hour, Kampala time (UTC+3)
       country: (env.SOCIAL_COUNTRY || "Uganda").trim(),
+    },
+    // Our own analytics: feature-use counts and crash reports, kept on our server only (see services/analytics.js). false = off.
+    analytics: { usage: bool(env.USAGE_ANALYTICS, true), errors: bool(env.ERROR_REPORTS, true), maxErrorGroups: num(env.ERROR_GROUPS_MAX, 300) },
+    // Sending advert videos to the team's TikTok inbox as drafts (TikTok Content Posting API). Off until all three secrets are set.
+    // The secrets stay on the server: the browser only ever asks the server to connect, send or disconnect.
+    tiktok: {
+      clientKey: (env.TIKTOK_CLIENT_KEY || "").trim(),
+      clientSecret: (env.TIKTOK_CLIENT_SECRET || "").trim(),
+      tokenKey: (env.TIKTOK_TOKEN_KEY || "").trim(),                       // at least 32 random characters: encrypts the stored TikTok tokens
+      redirectUri: (env.TIKTOK_REDIRECT_URI || "https://api.buildsuite360.org/api/social/tiktok/callback").trim(),   // must match the one registered with TikTok
+      returnUrl: (env.TIKTOK_RETURN_URL || "https://buildsuite360.org/pm/social").trim(),                            // where the browser goes after signing in to TikTok
+      apiBase: (env.TIKTOK_API_BASE || "https://open.tiktokapis.com").trim().replace(/\/+$/, ""),                      // only to point tests at a stand-in
+      maxUploadMb: num(env.TIKTOK_MAX_UPLOAD_MB, 80),
+      dailyLimit: num(env.TIKTOK_DAILY_LIMIT, 20),                          // videos sent per day, all team members together
     },
     // Tender feeds, all on by default (set to false to switch one off). The *_URL settings only move a feed's address.
     tenderFeeds: {

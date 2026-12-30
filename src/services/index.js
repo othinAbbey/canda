@@ -37,6 +37,8 @@ import { createAiClient } from "./aiClient.js";
 import { createAssistant } from "./assistant.js";
 import { createSiteChat } from "./siteChat.js";
 import { createSocial } from "./social.js";
+import { createTiktok } from "./tiktok.js";
+import { createAnalytics } from "./analytics.js";
 import { createSiteUpdates } from "./siteUpdates.js";
 import { createReminders } from "./reminders.js";
 import { createReceipts } from "./receipts.js";
@@ -88,6 +90,8 @@ export function createServices({ db, config, secret, boqClient = createBoqClient
   svc.reminders = createReminders({ db, resources, users, bids, mailer, sms, audit, config });
   svc.assistant = createAssistant({ db, ai, services: svc, config });
   svc.social = createSocial({ db, tenders: svc.tenders, ai, audit, config });
+  svc.analytics = createAnalytics({ db, config });
+  svc.tiktok = createTiktok({ db, users, audit, config, secret });
   svc.siteChat = createSiteChat({ db, ai, resources, assistant: svc.assistant, audit, config });
   return svc;
 }

@@ -29,6 +29,7 @@ export const retentionPolicy = (config) => ({
   assistant_actions_days: 90,                             // the assistant's confirmed or cancelled proposals
   site_updates_days: 90,                                  // the phone app's "already received" markers
   usage_days: 730,                                        // usage counters
+  analytics_days: config.retention.analyticsDays,         // our own feature-use counts (docs/COMPLIANCE.md)
   verification_codes: "removed once used or expired",
   deletion_grace_days: config.legal.deleteGraceDays,
 });

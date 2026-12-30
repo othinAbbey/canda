@@ -33,6 +33,10 @@ export function createMaintenance({ db, mailer, audit, config, clock = () => Dat
   /** Old data goes. Dates are compared as ISO text, which orders the same in PostgreSQL and in the test database. */
   async function retention(nowMs) {
     const ago = (days) => new Date(nowMs - days * DAY).toISOString(), now = new Date(nowMs).toISOString(), out = {};
+    if (config.retention.analyticsDays > 0) {
+      out.usage_counts = await repo.purge("DELETE FROM feature_use_counts WHERE day < $1", [ago(config.retention.analyticsDays).slice(0, 10)]);
+      out.crash_reports = await repo.purge("DELETE FROM client_errors WHERE last_seen < $1", [ago(90)]);
+    }
     out.verification_codes = await repo.purge("DELETE FROM verifications WHERE expires < $1", [ago(1)]);
     out.password_reset_codes = await repo.purge("DELETE FROM password_resets WHERE expires < $1", [now]);
     out.reminders = await repo.purge("DELETE FROM reminders WHERE status <> 'pending' AND remind_at < $1", [ago(180)]);

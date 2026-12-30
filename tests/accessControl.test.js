@@ -282,7 +282,10 @@ describe("every route, checked automatically", () => {
 
   it("only these routes are open to people who are not signed in", () => {
     const open = routes.filter((r) => r.opts.public).map((r) => `${r.method} ${fill(r.re)}`).sort();
-    assert.deepEqual(open, ["GET /api/health", "GET /api/legal", "GET /api/plans", "POST /api/auth/login", "POST /api/auth/register", "POST /api/auth/reset", "POST /api/contact"],
+    // GET /api/social/tiktok/callback is where TikTok sends the browser back after sign-in: a browser redirect cannot carry a sign-in header, so the
+    // POST /api/client-errors takes crash reports from browsers (also before sign-in): 8 KB at most, scrubbed, rate-limited, never read back to anyone but the team.
+    // The tiktok callback's request proves itself with the signed, 10-minute "state" the signed-in team member was given (tests/tiktok.test.js).
+    assert.deepEqual(open, ["GET /api/health", "GET /api/legal", "GET /api/plans", "GET /api/social/tiktok/callback", "POST /api/auth/login", "POST /api/auth/register", "POST /api/auth/reset", "POST /api/client-errors", "POST /api/contact"],
       "a new open route needs a human to confirm it is meant to be public");
   });
   it("every other route refuses a visitor who is not signed in (401), whatever the method", async () => {

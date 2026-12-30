@@ -2,6 +2,7 @@ import { HttpError } from "../errors.js";
 
 /** What handlers return. A plain object means 200 JSON. */
 export const created = (body) => ({ __status: 201, body });
+export const redirect = (to) => ({ redirect: to });
 export const file = ({ name, type, data }) => ({ file: { name, type, data } });
 
 export async function readJson(req, limit = 1_000_000) {

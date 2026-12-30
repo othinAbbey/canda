@@ -128,6 +128,8 @@ When the lawyer's changes are made, **change `TERMS_VERSION` and `PRIVACY_VERSIO
 | Assistant requests confirmed or cancelled | Show history | The person | 90 days |
 | "Already received" markers from the phone app | Avoid saving an update twice | None | 90 days |
 | Usage counters | Plan limits | None | 2 years |
+| Feature-use counts | Improving the service (counts per company per day; no names or contents) | None | 400 days (`RETENTION_ANALYTICS_DAYS`) |
+| Crash reports | Fixing faults (scrubbed of emails, tokens, numbers and query strings) | None | 90 days after last seen |
 | Email and phone verification codes (hashed) | Verify the person | None | Removed when used or expired |
 | Acceptance records | Prove what was agreed | None | With the account |
 | Server logs (IP address, requests) | Security, running the service | Our host | Per the host's own policy (check it) |

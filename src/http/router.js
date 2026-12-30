@@ -4,7 +4,7 @@ export class Router {
   add(method, pattern, opts, handler) {
     const keys = [];
     const re = new RegExp("^" + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return "([^/]+)"; }) + "/?$");
-    this.routes.push({ method, re, keys, opts, handler });
+    this.routes.push({ method, pattern, re, keys, opts, handler });
     return this;
   }
   get(p, o, h) { return this.add("GET", p, o, h); }

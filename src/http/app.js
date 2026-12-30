@@ -36,11 +36,13 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
 
   const server = http.createServer(async (req, res) => {
     const who = { user: null };                                   // for the security log if the request is refused
+    let where = null;                                             // the route's pattern, for crash reports (never the real address)
     try {
       if (req.method === "OPTIONS") { res.writeHead(204, { ...base, ...cors(req), "access-control-max-age": "600" }); return res.end(); }   // browsers may remember the answer for 10 minutes
       const url = new URL(req.url, "http://x");
       const { route, params, pathMatched } = router.match(req.method, url.pathname);
-      if (!route) throw new HttpError(404, "not found");                      // one answer for everything that is not a route: it does not reveal which paths exist
+      if (!route) throw new HttpError(404, "not found");
+      where = route.pattern ?? null;                      // one answer for everything that is not a route: it does not reveal which paths exist
 
       let user = null;
       if (!route.opts.public) {
@@ -55,6 +57,11 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
         json: () => readJson(req), raw: (limit) => readRaw(req, limit),
       });
 
+      if (user) svc.analytics?.usage(user, `${route.method} ${route.pattern}`);          // a count of feature use; nothing from the request is kept
+      if (out?.redirect) {          // only ever to an address the server's own settings name (never one taken from the request)
+        res.writeHead(302, { location: out.redirect, ...base });
+        return res.end();
+      }
       if (out?.file) {
         const f = out.file;
         res.writeHead(200, { "content-type": f.type, "content-length": f.data.length, ...base, ...cors(req),
@@ -72,6 +79,7 @@ export async function createApp({ db, config, boqClient, tenderProviders, aiClie
       if (e instanceof HttpError) return json(req, res, e.status, { error: e.message }, e.retryAfter ? { "retry-after": String(e.retryAfter) } : {});
       if (e instanceof DbError) return json(req, res, 400, { error: DB_MESSAGE[e.kind] || "invalid data" });
       console.error(e);
+      svc.analytics?.serverError(e, where);
       json(req, res, 500, { error: "server error" });
     }
   });
